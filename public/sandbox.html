@@ -1,0 +1,719 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Bish Bash Boom! — Style &amp; Callout Sandbox</title>
+    <link rel="icon" type="image/png" href="./favicon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Bangers&family=Bungee&family=Fredoka:wght@600;700&family=Lilita+One&family=Luckiest+Guy&family=Outfit:wght@600;700;800;900&family=Titan+One&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --display-font: 'Lilita One', cursive;
+        --stroke: 6px;
+        --shadow-y: 10px;
+        --size: 108px;
+        --tracking: 0.04em;
+        --skew: -4deg;
+        --outline-color: #09122e;
+        --shadow-color: #060c22;
+      }
+
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      body {
+        font-family: 'Outfit', system-ui, sans-serif;
+        background: #091538;
+        color: #f3f7ff;
+        min-height: 100vh;
+        display: grid;
+        grid-template-columns: 1fr 390px;
+      }
+
+      @media (max-width: 960px) {
+        body { grid-template-columns: 1fr; }
+      }
+
+      /* Live Arena Preview Stage */
+      .stage {
+        position: relative;
+        min-height: 100vh;
+        padding: 28px 24px 40px;
+        background:
+          radial-gradient(circle at 28% 28%, rgba(240, 36, 56, 0.22) 0%, transparent 28%),
+          radial-gradient(circle at 72% 28%, rgba(255, 232, 20, 0.2) 0%, transparent 28%),
+          radial-gradient(circle at 28% 72%, rgba(114, 224, 20, 0.22) 0%, transparent 28%),
+          radial-gradient(circle at 72% 72%, rgba(0, 180, 255, 0.22) 0%, transparent 28%),
+          radial-gradient(circle at center, #14307d 0%, #091538 72%);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: space-between;
+        gap: 24px;
+        overflow: hidden;
+      }
+
+      .stage-top {
+        width: 100%;
+        max-width: 780px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      .sandbox-badge {
+        padding: 6px 14px;
+        border-radius: 999px;
+        background: rgba(10, 20, 51, 0.78);
+        border: 2px solid #ffe033;
+        color: #ffe033;
+        font-size: 12px;
+        font-weight: 900;
+        letter-spacing: 0.1em;
+      }
+
+      .back-link {
+        color: #a6c4ff;
+        font-size: 13px;
+        font-weight: 800;
+        text-decoration: none;
+        padding: 7px 14px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.08);
+        border: 1.5px solid rgba(255, 255, 255, 0.2);
+      }
+
+      .back-link:hover { background: rgba(255, 255, 255, 0.16); color: #fff; }
+
+      /* Center Callout Preview — Layered Stack (Zero Shadow/Gradient Collision!) */
+      .callout-box {
+        width: 100%;
+        max-width: 760px;
+        min-height: 250px;
+        border-radius: 28px;
+        background: rgba(8, 16, 44, 0.52);
+        border: 2px dashed rgba(255, 255, 255, 0.18);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 28px;
+        position: relative;
+      }
+
+      .callout-label {
+        position: absolute;
+        top: 12px;
+        left: 16px;
+        font-size: 11px;
+        font-weight: 900;
+        letter-spacing: 0.1em;
+        color: #8ba8e8;
+      }
+
+      .callout-stack {
+        position: relative;
+        display: inline-grid;
+        place-items: center;
+        transform: skewX(var(--skew));
+        user-select: none;
+      }
+
+      .callout-layer {
+        grid-area: 1 / 1;
+        font-family: var(--display-font);
+        font-size: var(--size);
+        letter-spacing: var(--tracking);
+        line-height: 1.04;
+        text-align: center;
+        white-space: nowrap;
+        padding: 4px 12px;
+      }
+
+      /* Outer white sticker halo (only shown in Double Sticker mode) */
+      .callout-sticker {
+        display: none;
+        color: #ffffff;
+        -webkit-text-stroke: calc(var(--stroke) * 2 + 10px) #ffffff;
+        paint-order: stroke fill;
+        filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.65));
+        z-index: 0;
+      }
+
+      .callout-stack.outline-double .callout-sticker {
+        display: block;
+      }
+
+      /* Back layer: crisp outer stroke + stepped 3D extrusion shadow (NEVER overlays fill!) */
+      .callout-back {
+        color: var(--outline-color);
+        -webkit-text-stroke: calc(var(--stroke) * 2) var(--outline-color);
+        paint-order: stroke fill;
+        z-index: 1;
+      }
+
+      .callout-stack.outline-none .callout-back {
+        -webkit-text-stroke: 0 transparent;
+        color: transparent;
+      }
+
+      /* Front layer: pure fill / gradient (no text-shadow!) */
+      .callout-front {
+        position: relative;
+        z-index: 2;
+      }
+
+      .callout-front.fill-white { color: #ffffff; }
+      .callout-front.fill-gold { color: #ffe033; }
+      .callout-front.fill-fire {
+        background: linear-gradient(180deg, #fff67a 0%, #ffad1a 52%, #ff293b 100%);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+      }
+      .callout-front.fill-ice {
+        background: linear-gradient(180deg, #ffffff 0%, #6ce4ff 52%, #008cff 100%);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+      }
+      .callout-front.fill-lime {
+        background: linear-gradient(180deg, #d8ff66 0%, #66e81c 56%, #1fa82e 100%);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+      }
+
+      /* Hollow / Outlined-only text option */
+      .callout-stack.outline-hollow .callout-back {
+        color: transparent;
+        -webkit-text-stroke: var(--stroke) var(--outline-color);
+        paint-order: stroke fill;
+      }
+      .callout-stack.outline-hollow .callout-front {
+        display: none;
+      }
+
+      @keyframes calloutPop {
+        0% { opacity: 0; transform: skewX(var(--skew)) scale(0.22); }
+        32% { opacity: 1; transform: skewX(var(--skew)) scale(1.16); }
+        52% { opacity: 1; transform: skewX(var(--skew)) scale(0.98); }
+        100% { opacity: 1; transform: skewX(var(--skew)) scale(1); }
+      }
+
+      .callout-stack.pop {
+        animation: calloutPop 0.42s cubic-bezier(0.18, 1.5, 0.35, 1) forwards;
+      }
+
+      /* Mini HUD + Popups Row */
+      .hud-preview-row {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 24px;
+        flex-wrap: wrap;
+      }
+
+      .mini-pop {
+        font-family: var(--display-font);
+        font-size: 36px;
+        letter-spacing: var(--tracking);
+        color: #72e014;
+        -webkit-text-stroke: 4px var(--outline-color);
+        paint-order: stroke fill;
+        text-shadow: 0 5px 0 var(--shadow-color);
+      }
+
+      .mini-pop.sweep { color: #ffe033; font-size: 32px; }
+      .mini-pop.mult { color: #ff66d9; font-size: 40px; }
+
+      /* Unified Button Preview */
+      .btn-preview-wrap {
+        width: 100%;
+        max-width: 760px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 14px;
+      }
+
+      .btn-row {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        flex-wrap: wrap;
+      }
+
+      .demo-btn {
+        font-family: var(--display-font);
+        font-size: 24px;
+        letter-spacing: var(--tracking);
+        padding: 13px 28px;
+        cursor: pointer;
+        transition: transform 0.12s, filter 0.12s;
+      }
+
+      .demo-btn:hover { transform: translateY(-3px) scale(1.04); filter: brightness(1.06); }
+      .demo-btn:active { transform: translateY(3px); }
+
+      /* Button Style 1: Glossy Comic Pill (Poki Image 4 / Match Quake) */
+      .style-glossy .demo-btn {
+        border-radius: 999px;
+        border: 3px solid #ffffff;
+        color: #ffffff;
+        text-shadow: 0 3px 0 rgba(0, 0, 0, 0.35);
+      }
+      .style-glossy .btn-green {
+        background: linear-gradient(180deg, #6ef752 0%, #24c438 60%, #159426 100%);
+        box-shadow: 0 7px 0 #0c5c18, inset 0 3px 0 rgba(255, 255, 255, 0.55);
+      }
+      .style-glossy .btn-blue {
+        background: linear-gradient(180deg, #4cd4ff 0%, #0088f5 60%, #005bc4 100%);
+        box-shadow: 0 7px 0 #003a80, inset 0 3px 0 rgba(255, 255, 255, 0.55);
+      }
+      .style-glossy .btn-gold {
+        background: linear-gradient(180deg, #fff066 0%, #ffad1f 65%, #e87700 100%);
+        box-shadow: 0 7px 0 #8f4700, inset 0 3px 0 rgba(255, 255, 255, 0.65);
+      }
+
+      /* Button Style 2: Hard-Outline Arcade Sticker (Poki Image 3 / Comic) */
+      .style-arcade .demo-btn {
+        border-radius: 18px;
+        border: 4px solid #09122e;
+        color: #ffffff;
+        -webkit-text-stroke: 2px #09122e;
+        paint-order: stroke fill;
+        text-shadow: 0 3px 0 #09122e;
+      }
+      .style-arcade .btn-green {
+        background: linear-gradient(180deg, #8cff2e 0%, #34c724 100%);
+        box-shadow: 0 7px 0 #09122e;
+      }
+      .style-arcade .btn-blue {
+        background: linear-gradient(180deg, #3bd1ff 0%, #007ef2 100%);
+        box-shadow: 0 7px 0 #09122e;
+      }
+      .style-arcade .btn-gold {
+        background: linear-gradient(180deg, #ffe838 0%, #ff9900 100%);
+        box-shadow: 0 7px 0 #09122e;
+      }
+
+      /* Button Style 3: Soft Toy Gloss (Current) */
+      .style-toy .demo-btn {
+        border-radius: 22px;
+        border: 4px solid #ffffff;
+        color: #ffffff;
+        text-shadow: 0 3px 0 rgba(0, 0, 0, 0.32);
+      }
+      .style-toy .btn-green {
+        background: linear-gradient(180deg, #7ef21f 0%, #24b838 100%);
+        box-shadow: 0 7px 0 #126b20;
+      }
+      .style-toy .btn-blue {
+        background: linear-gradient(180deg, #24c6ff 0%, #0077e6 100%);
+        box-shadow: 0 7px 0 #00438a;
+      }
+      .style-toy .btn-gold {
+        background: linear-gradient(180deg, #ffe240 0%, #f59b00 100%);
+        color: #211400;
+        box-shadow: 0 7px 0 #995900;
+      }
+
+      /* Right Control Panel */
+      .controls {
+        background: #0e193d;
+        border-left: 2px solid rgba(154, 184, 255, 0.22);
+        padding: 18px 18px 28px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        overflow-y: auto;
+        max-height: 100vh;
+      }
+
+      .ctrl-title {
+        font-family: 'Fredoka', sans-serif;
+        font-size: 20px;
+        color: #ffe033;
+      }
+
+      .ctrl-group {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 12px;
+        border-radius: 14px;
+        background: rgba(7, 13, 34, 0.65);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+      }
+
+      .ctrl-label {
+        display: flex;
+        justify-content: space-between;
+        font-size: 11px;
+        font-weight: 900;
+        letter-spacing: 0.08em;
+        color: #9cb6f0;
+      }
+
+      .ctrl-label strong { color: #ffe033; }
+
+      .chip-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+      }
+
+      .chip-grid.three {
+        grid-template-columns: repeat(3, 1fr);
+      }
+
+      .chip {
+        padding: 7px 6px;
+        border-radius: 10px;
+        border: 1.5px solid rgba(255, 255, 255, 0.18);
+        background: rgba(255, 255, 255, 0.06);
+        color: #e2ecff;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+        text-align: center;
+      }
+
+      .chip.active {
+        background: #ffe033;
+        border-color: #ffffff;
+        color: #161000;
+      }
+
+      .swatch-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .swatch-btn {
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        border: 2.5px solid rgba(255, 255, 255, 0.35);
+        cursor: pointer;
+        transition: transform 0.12s;
+      }
+
+      .swatch-btn.active {
+        border-color: #ffe033;
+        transform: scale(1.18);
+        box-shadow: 0 0 10px rgba(255, 224, 51, 0.65);
+      }
+
+      .color-pick {
+        width: 34px;
+        height: 28px;
+        border: none;
+        border-radius: 8px;
+        background: transparent;
+        cursor: pointer;
+      }
+
+      input[type="range"] {
+        width: 100%;
+        accent-color: #ffe033;
+        cursor: pointer;
+      }
+
+      .action-btn {
+        width: 100%;
+        padding: 12px;
+        border-radius: 14px;
+        border: 2px solid #ffffff;
+        font-family: 'Fredoka', sans-serif;
+        font-size: 16px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      .replay-btn {
+        background: linear-gradient(180deg, #24c6ff, #0077e6);
+        color: #ffffff;
+        box-shadow: 0 4px 0 #00438a;
+      }
+
+      .copy-btn {
+        background: linear-gradient(180deg, #4df585, #18ab47);
+        color: #ffffff;
+        box-shadow: 0 4px 0 #0c6327;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="stage">
+      <div class="stage-top">
+        <span class="sandbox-badge">🎨 STYLE &amp; CALLOUT SANDBOX</span>
+        <a class="back-link" href="./">← Back to Game</a>
+      </div>
+
+      <section class="callout-box">
+        <span class="callout-label">MATCH START CALLOUT PREVIEW</span>
+        <div id="callout-stack" class="callout-stack outline-solid pop">
+          <span class="callout-layer callout-sticker" aria-hidden="true">BOOM!</span>
+          <span class="callout-layer callout-back" aria-hidden="true">BOOM!</span>
+          <span class="callout-layer callout-front fill-fire">BOOM!</span>
+        </div>
+      </section>
+
+      <div class="hud-preview-row">
+        <span class="mini-pop">+120</span>
+        <span class="mini-pop sweep">CLEAN SWEEP!</span>
+        <span class="mini-pop mult">×4</span>
+        <span class="mini-pop" style="color:#ff4759">TIME'S UP!</span>
+      </div>
+
+      <section id="btn-preview" class="btn-preview-wrap style-glossy">
+        <div class="btn-row">
+          <button class="demo-btn btn-green">SOLO BRAWL</button>
+          <button class="demo-btn btn-blue">MULTIPLAYER</button>
+          <button class="demo-btn btn-gold">OK!</button>
+        </div>
+      </section>
+    </main>
+
+    <aside class="controls">
+      <div class="ctrl-title">Fine-Tune Your Vibe</div>
+
+      <button id="btn-replay" class="action-btn replay-btn">▶ REPLAY COUNTDOWN</button>
+
+      <div class="ctrl-group">
+        <div class="ctrl-label"><span>DISPLAY FONT</span></div>
+        <div class="chip-grid" id="font-chips">
+          <button class="chip active" data-font="'Lilita One', cursive" style="font-family:'Lilita One',cursive">Lilita One</button>
+          <button class="chip" data-font="'Bungee', cursive" style="font-family:'Bungee',cursive">Bungee</button>
+          <button class="chip" data-font="'Luckiest Guy', cursive" style="font-family:'Luckiest Guy',cursive">Luckiest Guy</button>
+          <button class="chip" data-font="'Titan One', cursive" style="font-family:'Titan One',cursive">Titan One</button>
+          <button class="chip" data-font="'Bangers', cursive" style="font-family:'Bangers',cursive;font-size:15px">Bangers</button>
+          <button class="chip" data-font="'Fredoka', sans-serif" style="font-family:'Fredoka',sans-serif">Fredoka</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <div class="ctrl-label"><span>COUNTDOWN WORDING</span></div>
+        <div class="chip-grid" id="seq-chips">
+          <button class="chip active" data-seq="BISH!|BASH!|BOOM!">BISH / BASH / BOOM</button>
+          <button class="chip" data-seq="READY?|SET!|BOOM!">READY / SET / BOOM</button>
+          <button class="chip" data-seq="3|2|1|BOOM!">3 / 2 / 1 / BOOM!</button>
+          <button class="chip" data-seq="READY?|BRAWL!">READY? / BRAWL!</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <div class="ctrl-label"><span>TEXT FILL</span></div>
+        <div class="chip-grid three" id="fill-chips">
+          <button class="chip" data-fill="fill-white">White</button>
+          <button class="chip" data-fill="fill-gold">Gold</button>
+          <button class="chip active" data-fill="fill-fire">Fire</button>
+          <button class="chip" data-fill="fill-ice">Ice</button>
+          <button class="chip" data-fill="fill-lime">Lime</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <div class="ctrl-label"><span>OUTLINE STYLE</span></div>
+        <div class="chip-grid" id="outline-style-chips">
+          <button class="chip active" data-ostyle="outline-solid">Solid Outline</button>
+          <button class="chip" data-ostyle="outline-double">Double Sticker</button>
+          <button class="chip" data-ostyle="outline-hollow">Hollow Outline</button>
+          <button class="chip" data-ostyle="outline-none">No Outline</button>
+        </div>
+
+        <div class="ctrl-label" style="margin-top:4px"><span>OUTLINE COLOUR</span><strong id="val-ocolor">#09122e</strong></div>
+        <div class="swatch-row" id="outline-swatches">
+          <button class="swatch-btn active" data-ocolor="#09122e" style="background:#09122e" title="Deep Navy"></button>
+          <button class="swatch-btn" data-ocolor="#000000" style="background:#000000" title="Pure Black"></button>
+          <button class="swatch-btn" data-ocolor="#ffffff" style="background:#ffffff" title="Crisp White"></button>
+          <button class="swatch-btn" data-ocolor="#ffe033" style="background:#ffe033" title="Logo Gold"></button>
+          <button class="swatch-btn" data-ocolor="#ff2e3b" style="background:#ff2e3b" title="Arcade Red"></button>
+          <button class="swatch-btn" data-ocolor="#00b4ff" style="background:#00b4ff" title="Electric Blue"></button>
+          <input id="pick-ocolor" class="color-pick" type="color" value="#09122e" title="Custom Outline Colour" />
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <div class="ctrl-label"><span>BEAT DURATION</span><strong id="val-beat">850ms</strong></div>
+        <input id="rng-beat" type="range" min="450" max="1400" step="50" value="850" />
+
+        <div class="ctrl-label"><span>FONT SIZE</span><strong id="val-size">108px</strong></div>
+        <input id="rng-size" type="range" min="64" max="156" step="2" value="108" />
+
+        <div class="ctrl-label"><span>LETTER SPACING</span><strong id="val-track">0.04em</strong></div>
+        <input id="rng-track" type="range" min="0" max="0.16" step="0.01" value="0.04" />
+
+        <div class="ctrl-label"><span>OUTLINE WIDTH</span><strong id="val-stroke">6px</strong></div>
+        <input id="rng-stroke" type="range" min="0" max="14" step="1" value="6" />
+
+        <div class="ctrl-label"><span>3D SHADOW DEPTH</span><strong id="val-shadow">10px</strong></div>
+        <input id="rng-shadow" type="range" min="0" max="20" step="1" value="10" />
+
+        <div class="ctrl-label"><span>TILT / SKEW</span><strong id="val-skew">-4°</strong></div>
+        <input id="rng-skew" type="range" min="-12" max="0" step="1" value="-4" />
+      </div>
+
+      <div class="ctrl-group">
+        <div class="ctrl-label"><span>BUTTON STYLE</span></div>
+        <div class="chip-grid three" id="btnstyle-chips">
+          <button class="chip active" data-bstyle="style-glossy">Glossy Pill</button>
+          <button class="chip" data-bstyle="style-arcade">Hard Arcade</button>
+          <button class="chip" data-bstyle="style-toy">Soft Toy</button>
+        </div>
+      </div>
+
+      <button id="btn-copy" class="action-btn copy-btn">📋 COPY MY SETTINGS</button>
+    </aside>
+
+    <script>
+      const root = document.documentElement;
+      const stack = document.getElementById('callout-stack');
+      const layers = stack.querySelectorAll('.callout-layer');
+      const backLayer = stack.querySelector('.callout-back');
+      const frontLayer = stack.querySelector('.callout-front');
+      const btnPreview = document.getElementById('btn-preview');
+
+      const state = {
+        font: "'Lilita One', cursive",
+        sequence: 'BISH!|BASH!|BOOM!',
+        beatMs: 850,
+        sizePx: 108,
+        letterSpacingEm: 0.04,
+        strokePx: 6,
+        shadowPx: 10,
+        skewDeg: -4,
+        fill: 'fill-fire',
+        outlineStyle: 'outline-solid',
+        outlineColor: '#09122e',
+        buttonStyle: 'style-glossy',
+      };
+
+      function updateExtrusionShadow() {
+        const depth = state.shadowPx;
+        if (depth <= 0) {
+          backLayer.style.textShadow = 'none';
+          backLayer.style.filter = 'none';
+          return;
+        }
+        // True stepped 3D extrusion ONLY on back layer — never overlays gradient fill!
+        const steps = [];
+        const col = state.outlineStyle === 'outline-hollow' ? 'rgba(6, 12, 34, 0.85)' : '#060c22';
+        for (let i = 1; i <= depth; i++) {
+          steps.push(`0 ${i}px 0 ${col}`);
+        }
+        backLayer.style.textShadow = steps.join(', ');
+        backLayer.style.filter = `drop-shadow(0 ${depth + 8}px 18px rgba(0, 0, 0, 0.58))`;
+      }
+
+      function setCalloutText(word) {
+        layers.forEach((el) => (el.textContent = word));
+      }
+
+      let timers = [];
+      function replayCountdown() {
+        timers.forEach((t) => clearTimeout(t));
+        timers = [];
+        const steps = state.sequence.split('|');
+        steps.forEach((word, i) => {
+          const t = setTimeout(() => {
+            setCalloutText(word);
+            stack.classList.remove('pop');
+            void stack.offsetWidth;
+            stack.classList.add('pop');
+          }, i * state.beatMs);
+          timers.push(t);
+        });
+      }
+
+      function bindChips(containerId, key, onChange) {
+        const el = document.getElementById(containerId);
+        el.querySelectorAll('.chip').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            el.querySelectorAll('.chip').forEach((b) => b.classList.remove('active'));
+            btn.classList.add('active');
+            state[key] = btn.dataset[Object.keys(btn.dataset)[0]];
+            onChange(state[key]);
+          });
+        });
+      }
+
+      bindChips('font-chips', 'font', (v) => root.style.setProperty('--display-font', v));
+      bindChips('seq-chips', 'sequence', () => replayCountdown());
+      bindChips('fill-chips', 'fill', (v) => {
+        frontLayer.className = `callout-layer callout-front ${v}`;
+      });
+      bindChips('outline-style-chips', 'outlineStyle', (v) => {
+        stack.className = `callout-stack ${v} pop`;
+        updateExtrusionShadow();
+      });
+      bindChips('btnstyle-chips', 'buttonStyle', (v) => {
+        btnPreview.className = `btn-preview-wrap ${v}`;
+      });
+
+      const oSwatches = document.getElementById('outline-swatches');
+      const oPicker = document.getElementById('pick-ocolor');
+      const oVal = document.getElementById('val-ocolor');
+
+      function applyOutlineColor(hex) {
+        state.outlineColor = hex;
+        oVal.textContent = hex;
+        oPicker.value = hex;
+        root.style.setProperty('--outline-color', hex);
+      }
+
+      oSwatches.querySelectorAll('.swatch-btn').forEach((sw) => {
+        sw.addEventListener('click', () => {
+          oSwatches.querySelectorAll('.swatch-btn').forEach((s) => s.classList.remove('active'));
+          sw.classList.add('active');
+          applyOutlineColor(sw.dataset.ocolor);
+        });
+      });
+
+      oPicker.addEventListener('input', () => {
+        oSwatches.querySelectorAll('.swatch-btn').forEach((s) => s.classList.remove('active'));
+        applyOutlineColor(oPicker.value);
+      });
+
+      function bindRange(id, valId, key, unit, cssVar, extra) {
+        const rng = document.getElementById(id);
+        const out = document.getElementById(valId);
+        rng.addEventListener('input', () => {
+          state[key] = Number(rng.value);
+          out.textContent = `${rng.value}${unit}`;
+          if (cssVar) root.style.setProperty(cssVar, `${rng.value}${unit === '°' ? 'deg' : unit}`);
+          if (extra) extra();
+        });
+      }
+
+      bindRange('rng-beat', 'val-beat', 'beatMs', 'ms', null);
+      bindRange('rng-size', 'val-size', 'sizePx', 'px', '--size');
+      bindRange('rng-track', 'val-track', 'letterSpacingEm', 'em', '--tracking');
+      bindRange('rng-stroke', 'val-stroke', 'strokePx', 'px', '--stroke');
+      bindRange('rng-shadow', 'val-shadow', 'shadowPx', 'px', '--shadow-y', updateExtrusionShadow);
+      bindRange('rng-skew', 'val-skew', 'skewDeg', '°', '--skew');
+
+      document.getElementById('btn-replay').addEventListener('click', replayCountdown);
+
+      document.getElementById('btn-copy').addEventListener('click', async () => {
+        const txt = JSON.stringify(state, null, 2);
+        try { await navigator.clipboard.writeText(txt); } catch {}
+        const b = document.getElementById('btn-copy');
+        b.textContent = '✓ COPIED — PASTE IN CHAT!';
+        setTimeout(() => (b.textContent = '📋 COPY MY SETTINGS'), 1800);
+      });
+
+      updateExtrusionShadow();
+      replayCountdown();
+    </script>
+  </body>
+</html>

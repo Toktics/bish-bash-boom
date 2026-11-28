@@ -1,0 +1,1334 @@
+import { SoundFX } from './audio/sfx';
+import { BotController } from './game/bots';
+import {
+  BALL_RADIUS,
+  MAX_PIT_CAPACITY,
+  nextMultiplierProgress,
+  PITS,
+  ROUND_TWISTS,
+} from './game/constants';
+import {
+  ARENA_THEMES,
+  BALL_STYLES,
+  getLeagueForTrophies,
+  MetaManager,
+  type RoundRewardSummary,
+} from './game/meta';
+import { getTodayDateString, hashStringToSeed } from './game/rng';
+import { sdk } from './game/sdk';
+import { BrawlSimulation } from './game/simulation';
+import type { GameEvent, MascotMood, MatchConfig, PitId, PlayerRanking } from './game/types';
+import { BrawlInput } from './render/input';
+import { MascotFXCanvas, type MascotAnchor } from './render/mascotFx';
+import { ArenaScene } from './render/scene';
+
+const TEACH_BOMB_KEY = 'bbb_teach_bomb_v1';
+const TEACH_FFA_KEY = 'bbb_teach_ffa_v1';
+
+class BishBashBoomApp {
+  private arena: ArenaScene;
+  private sim: BrawlSimulation;
+  private bots = new BotController();
+  private sfx = new SoundFX();
+  private meta = new MetaManager();
+  private input: BrawlInput;
+  private mascotFx: MascotFXCanvas;
+
+  // DOM elements
+  private hudEl = document.getElementById('hud')!;
+  private timerRingEl = document.getElementById('timer-ring')!;
+  private timerTextEl = document.getElementById('timer-text')!;
+  private streakCardEl = document.getElementById('streak-card')!;
+  private streakCountEl = document.getElementById('streak-count')!;
+  private multBadgeEl = document.getElementById('mult-badge')!;
+  private streakFillEl = document.getElementById('streak-fill')!;
+  private pitHudLayer = document.getElementById('pit-hud-layer')!;
+  private popupLayer = document.getElementById('popup-layer')!;
+  private centerHubEl = document.getElementById('center-hub-msg')!;
+  private hubIconEl = document.getElementById('hub-icon')!;
+  private hubTextEl = document.getElementById('hub-text')!;
+  private centerBurstEl = document.getElementById('center-burst')!;
+  private teachOverlayEl = document.getElementById('teach-overlay')!;
+  private teachTitleEl = document.getElementById('teach-title')!;
+  private teachBodyEl = document.getElementById('teach-body')!;
+  private startOverlay = document.getElementById('start-overlay')!;
+  private lobbyOverlay = document.getElementById('lobby-overlay')!;
+  private drawerOverlay = document.getElementById('drawer-overlay')!;
+  private settingsOverlay = document.getElementById('settings-overlay')!;
+  private resultsOverlay = document.getElementById('results-overlay')!;
+  private bestScoreStrip = document.getElementById('best-score-strip')!;
+  private dailyDateLabel = document.getElementById('daily-date-label')!;
+
+  private pitBadgeEls: HTMLElement[] = [];
+  private pitMoodOverrides: { mood: MascotMood; until: number }[] = [
+    { mood: 'idle', until: 0 },
+    { mood: 'idle', until: 0 },
+    { mood: 'idle', until: 0 },
+    { mood: 'idle', until: 0 },
+  ];
+  private pitCurrentMood: MascotMood[] = ['idle', 'idle', 'idle', 'idle'];
+  private pitCurrentSrc: string[] = ['', '', '', ''];
+  private pitEyeNextAt: number[] = [2200, 3100, 2700, 3800];
+  private pitEyeEndAt: number[] = [0, 0, 0, 0];
+
+  private hubOverrideUntil = 0;
+  private burstTimeout: number | null = null;
+  private hubPopTimer: number | null = null;
+  private multPopTimer: number | null = null;
+  private boingTimers: (number | null)[] = [null, null, null, null];
+  private pickerWinkTimers: (number | null)[] = [null, null, null, null];
+  private pausedForTeach = false;
+  private pausedForSettings = false;
+  private pauseStartedAt: number | null = null;
+  private teachOpenedAt = 0;
+  private seenBombTeach = sdk.readStorage(TEACH_BOMB_KEY) === '1';
+  private seenFfaTeach = sdk.readStorage(TEACH_FFA_KEY) === '1';
+  private lastMult = 1;
+  private hitstopTimer = 0;
+  private lastFrameTime = performance.now();
+
+  private activeMode: MatchConfig['mode'] = 'solo';
+  private activeDrawerTab: 'quests' | 'arenas' | 'balls' = 'quests';
+  private lobbyInterval: number | null = null;
+  private lobbyCountdown = 5;
+  private currentRoomCode = 'BOOM-4821';
+  private lastRewardSummary: RoundRewardSummary | null = null;
+
+  constructor() {
+    const canvasWrap = document.getElementById('canvas-wrap')!;
+    this.arena = new ArenaScene(canvasWrap);
+    this.arena.setArenaTheme(this.meta.profile.selectedArena);
+    this.arena.setBallStyle(this.meta.profile.selectedBallStyle);
+
+    const initialConfig = this.makeMatchConfig('solo');
+    this.sim = new BrawlSimulation(initialConfig);
+    this.input = new BrawlInput(this.arena.renderer.domElement, this.arena, this.sim);
+    this.mascotFx = new MascotFXCanvas(
+      document.getElementById('mascot-fx-canvas') as HTMLCanvasElement
+    );
+
+    this.preloadMascotSprites();
+    this.buildPitBadges();
+    this.bindUI();
+    this.refreshHomeMetaUI();
+    this.spawnTitleShowcaseBalls();
+
+    // Render frame 0 synchronously so there is NEVER a blank WebGL flash before first rAF!
+    this.arena.sync(this.sim, 0);
+
+    // Re-align HUD anchors on resize even while paused
+    window.addEventListener('resize', () => {
+      if (this.sim.phase !== 'idle') {
+        this.syncHudPositions();
+      }
+    });
+
+    const roomParam = sdk.getRoomParam();
+    if (roomParam) {
+      this.openMultiplayerLobby(roomParam);
+    }
+
+    requestAnimationFrame(this.loop);
+  }
+
+  private preloadMascotSprites(): void {
+    for (const pit of PITS) {
+      for (const src of Object.values(pit.mascotSprites)) {
+        const img = new Image();
+        img.src = src;
+      }
+      if (pit.mascotAltSprites) {
+        for (const src of Object.values(pit.mascotAltSprites)) {
+          if (!src) continue;
+          const img = new Image();
+          img.src = src;
+        }
+      }
+    }
+  }
+
+  private spawnTitleShowcaseBalls(): void {
+    this.sim.balls = [];
+    let id = 9000;
+    for (let pit = 0; pit < 4; pit++) {
+      const others = ([0, 1, 2, 3] as PitId[]).filter((p) => p !== pit);
+      for (let k = 0; k < 5; k++) {
+        const angle = (k / 5) * Math.PI * 2 + pit * 0.4;
+        this.sim.balls.push({
+          id: id++,
+          kind: 'normal',
+          targetPit: others[k % others.length],
+          pitId: pit as PitId,
+          lx: Math.cos(angle) * 1.55,
+          lz: Math.sin(angle) * 1.55,
+          vx: (Math.random() - 0.5) * 2.2,
+          vz: (Math.random() - 0.5) * 2.2,
+          y: 2 + k * 0.55,
+          vy: 0,
+          radius: BALL_RADIUS,
+          mass: 1,
+          state: 'dropping',
+          fuseRemaining: 5,
+          fuseMax: 5,
+          lastSenderPit: null,
+          noReturnTimer: 0,
+          squash: 0,
+          rotX: Math.random() * 6,
+          rotZ: Math.random() * 6,
+          age: 0,
+        });
+      }
+    }
+  }
+
+  private buildPitBadges(): void {
+    this.pitHudLayer.innerHTML = '';
+    this.pitBadgeEls = PITS.map((pit) => {
+      const el = document.createElement('div');
+      el.className = `pit-badge${pit.id === this.meta.profile.selectedPit ? ' is-human' : ''}`;
+      el.style.setProperty('--pit-color', pit.hex);
+      el.innerHTML = `
+        <div class="pit-mascot-wrap">
+          <img class="pit-mascot" src="${pit.mascotImg}" alt="${pit.name}" />
+        </div>
+        <div class="pit-score" data-score>0</div>
+      `;
+      this.pitHudLayer.appendChild(el);
+      return el;
+    });
+  }
+
+  private bindUI(): void {
+    const today = getTodayDateString();
+    this.dailyDateLabel.textContent = today;
+
+    // Brawler picker on Home Hub (with one-time wink animation on select)
+    document.querySelectorAll<HTMLButtonElement>('#brawler-picker .brawler-slot').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.sfx.unlock();
+        this.sfx.playChunkyClick(1.1);
+        const pitId = Number(btn.dataset.pit) as PitId;
+        this.meta.selectPit(pitId);
+        this.refreshHomeMetaUI();
+        this.triggerPickerWink(pitId);
+      });
+    });
+
+    document.getElementById('btn-quick-brawl')!.addEventListener('click', () => {
+      this.sfx.unlock();
+      this.startNewMatch(this.makeMatchConfig('solo'));
+    });
+
+    document.getElementById('btn-multiplayer')!.addEventListener('click', () => {
+      this.sfx.unlock();
+      this.openMultiplayerLobby();
+    });
+
+    document.getElementById('btn-daily-challenge')!.addEventListener('click', () => {
+      this.sfx.unlock();
+      this.startNewMatch(this.makeMatchConfig('daily'));
+    });
+
+    document.getElementById('btn-play-again')!.addEventListener('click', () => {
+      this.sfx.unlock();
+      this.startNewMatch(this.makeMatchConfig(this.activeMode));
+    });
+
+    document.getElementById('btn-results-home')!.addEventListener('click', () => {
+      this.sfx.unlock();
+      this.returnToHome();
+    });
+
+    document.getElementById('hud-home-btn')!.addEventListener('click', () => {
+      this.sfx.unlock();
+      this.returnToHome();
+    });
+
+    // Rewarded Ad 2x Coins button on Podium (safe against async navigation races + pauses audio during ad)
+    document.getElementById('btn-double-coins')!.addEventListener('click', async () => {
+      const summary = this.lastRewardSummary;
+      if (!summary || summary.doubled) return;
+      const btn = document.getElementById('btn-double-coins') as HTMLButtonElement;
+      btn.disabled = true;
+      this.sfx.setAdPaused(true);
+      let ok = false;
+      try {
+        ok = await sdk.requestRewardedAd();
+      } finally {
+        this.sfx.setAdPaused(false);
+      }
+      if (ok && this.lastRewardSummary === summary && !summary.doubled) {
+        summary.doubled = true;
+        this.meta.addBonusCoins(summary.baseCoins);
+        this.sfx.playCoinChime();
+        this.renderRewardRibbon();
+        this.refreshHomeMetaUI();
+        btn.querySelector('.mode-title')!.textContent = '✓ DOUBLED!';
+      } else if (this.lastRewardSummary === summary) {
+        btn.disabled = false;
+      }
+    });
+
+    // Lobby controls
+    document.getElementById('btn-lobby-close')!.addEventListener('click', () => {
+      this.closeLobby();
+    });
+    document.getElementById('btn-lobby-go')!.addEventListener('click', () => {
+      this.sfx.unlock();
+      this.closeLobby();
+      this.startNewMatch(this.makeMatchConfig('multiplayer'));
+    });
+    document.getElementById('btn-copy-invite')!.addEventListener('click', async () => {
+      const url = await sdk.createInviteUrl(this.currentRoomCode);
+      try {
+        await navigator.clipboard.writeText(url);
+      } catch {
+        // Clipboard fallback
+      }
+      const btn = document.getElementById('btn-copy-invite')!;
+      btn.textContent = '✓ LINK COPIED!';
+      this.sfx.playCoinChime();
+      window.setTimeout(() => {
+        btn.textContent = '🔗 COPY INVITE LINK';
+      }, 1800);
+    });
+
+    // Quests & Style Drawer
+    document.getElementById('btn-open-quests')!.addEventListener('click', () => {
+      this.sfx.unlock();
+      this.openDrawer('quests');
+    });
+    document.getElementById('btn-open-style')!.addEventListener('click', () => {
+      this.sfx.unlock();
+      this.openDrawer('arenas');
+    });
+    document.getElementById('btn-drawer-close')!.addEventListener('click', () => {
+      this.drawerOverlay.classList.add('hidden');
+    });
+    document.querySelectorAll<HTMLButtonElement>('.drawer-tabs .tab-btn').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        this.activeDrawerTab = (tab.dataset.tab as 'quests' | 'arenas' | 'balls') || 'quests';
+        this.renderDrawer();
+      });
+    });
+
+    // Settings Cog (Home Hub & In-Game HUD — Match Quake audio channel split!)
+    const openSettings = () => {
+      this.sfx.unlock();
+      if (this.sim.phase !== 'idle' && this.sim.phase !== 'finished') {
+        if (!this.pausedForSettings && !this.pausedForTeach) {
+          this.pauseStartedAt = performance.now();
+        }
+        this.pausedForSettings = true;
+        this.input.clearGrab();
+      }
+      this.refreshSettingsUI();
+      this.settingsOverlay.classList.remove('hidden');
+    };
+    const closeSettings = () => {
+      this.settingsOverlay.classList.add('hidden');
+      this.pausedForSettings = false;
+      this.shiftTimersAfterPause();
+      this.lastFrameTime = performance.now();
+    };
+    document.getElementById('home-settings-btn')!.addEventListener('click', openSettings);
+    document.getElementById('hud-settings-btn')!.addEventListener('click', openSettings);
+    document.getElementById('btn-settings-close')!.addEventListener('click', closeSettings);
+
+    document.getElementById('btn-toggle-music')!.addEventListener('click', () => {
+      this.sfx.unlock();
+      this.sfx.setMusicEnabled(!this.sfx.prefs.musicOn);
+      this.refreshSettingsUI();
+    });
+    document.getElementById('btn-toggle-sfx')!.addEventListener('click', () => {
+      this.sfx.unlock();
+      const next = !this.sfx.prefs.sfxOn;
+      this.sfx.setSfxEnabled(next);
+      if (next) this.sfx.playChunkyClick(1.1);
+      this.refreshSettingsUI();
+    });
+    document.querySelectorAll<HTMLButtonElement>('#music-bars .mq-bar-seg').forEach((bar) => {
+      bar.addEventListener('click', () => {
+        this.sfx.unlock();
+        const targetVol = Number(bar.dataset.vol);
+        this.sfx.setMusicVolume(targetVol);
+        this.sfx.playChunkyClick(0.95 + targetVol * 0.25);
+        this.refreshSettingsUI();
+      });
+    });
+    const volSlider = document.getElementById('music-vol-slider') as HTMLInputElement;
+    volSlider.addEventListener('pointerdown', () => this.sfx.unlock());
+    volSlider.addEventListener('input', () => {
+      this.sfx.unlock();
+      this.sfx.setMusicVolume(Number(volSlider.value) / 100);
+      this.refreshSettingsUI();
+    });
+    document.getElementById('btn-reset-tips')!.addEventListener('click', () => {
+      this.seenBombTeach = false;
+      this.seenFfaTeach = false;
+      sdk.writeStorage(TEACH_BOMB_KEY, '0');
+      sdk.writeStorage(TEACH_FFA_KEY, '0');
+      const btn = document.getElementById('btn-reset-tips')!;
+      btn.textContent = '✓ RESET!';
+      this.sfx.playCoinChime();
+      window.setTimeout(() => {
+        btn.textContent = 'REPLAY';
+      }, 1400);
+    });
+
+    // Free +100 Coins Rewarded Ad button inside Shop/Quests Drawer
+    document.getElementById('btn-free-coins')!.addEventListener('click', async () => {
+      const btn = document.getElementById('btn-free-coins') as HTMLButtonElement;
+      if (btn.disabled) return;
+      btn.disabled = true;
+      this.sfx.setAdPaused(true);
+      let ok = false;
+      try {
+        ok = await sdk.requestRewardedAd();
+      } finally {
+        this.sfx.setAdPaused(false);
+      }
+      if (ok) {
+        this.meta.addBonusCoins(100);
+        this.sfx.playCoinChime();
+        this.refreshHomeMetaUI();
+        this.renderDrawer();
+        btn.textContent = '✓ +100 🪙 ADDED!';
+        window.setTimeout(() => {
+          btn.textContent = '📺 WATCH AD FOR +100 🪙';
+          btn.disabled = false;
+        }, 1600);
+      } else {
+        btn.disabled = false;
+      }
+    });
+
+    const dismissTeach = (e?: Event) => {
+      if (!this.pausedForTeach) return;
+      if (performance.now() - this.teachOpenedAt < 220) return;
+      if (e) e.stopPropagation();
+      this.pausedForTeach = false;
+      this.teachOverlayEl.classList.add('hidden');
+      this.shiftTimersAfterPause();
+      this.lastFrameTime = performance.now();
+    };
+    this.teachOverlayEl.addEventListener('pointerdown', dismissTeach);
+    this.teachOverlayEl.addEventListener('click', dismissTeach);
+    window.addEventListener('keydown', (e) => {
+      if (!this.settingsOverlay.classList.contains('hidden') && e.code === 'Escape') {
+        closeSettings();
+        return;
+      }
+      if (this.pausedForTeach && (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape')) {
+        dismissTeach(e);
+      }
+    });
+  }
+
+  private triggerPickerWink(pitId: PitId): void {
+    const slots = document.querySelectorAll<HTMLButtonElement>('#brawler-picker .brawler-slot');
+    slots.forEach((slot) => {
+      const id = Number(slot.dataset.pit) as PitId;
+      const img = slot.querySelector('img') as HTMLImageElement | null;
+      if (!img) return;
+      if (this.pickerWinkTimers[id] !== null) {
+        window.clearTimeout(this.pickerWinkTimers[id]!);
+        this.pickerWinkTimers[id] = null;
+      }
+      slot.classList.remove('winking');
+      if (id === pitId) {
+        img.src = PITS[id].mascotAltSprites?.idle ?? PITS[id].mascotSprites.idle;
+        void slot.offsetWidth;
+        slot.classList.add('winking');
+        this.pickerWinkTimers[id] = window.setTimeout(() => {
+          img.src = PITS[id].mascotSprites.idle;
+          slot.classList.remove('winking');
+          this.pickerWinkTimers[id] = null;
+        }, 380);
+      } else {
+        img.src = PITS[id].mascotSprites.idle;
+      }
+    });
+  }
+
+  private refreshSettingsUI(): void {
+    const { musicOn, sfxOn, musicVolume } = this.sfx.prefs;
+    const mBtn = document.getElementById('btn-toggle-music')!;
+    mBtn.classList.toggle('on', musicOn);
+    mBtn.setAttribute('aria-checked', String(musicOn));
+
+    const sBtn = document.getElementById('btn-toggle-sfx')!;
+    sBtn.classList.toggle('on', sfxOn);
+    sBtn.setAttribute('aria-checked', String(sfxOn));
+
+    const effVol = musicOn ? musicVolume : 0;
+    const pct = Math.round(effVol * 100);
+    document.getElementById('music-vol-label')!.textContent = `${pct}%`;
+
+    const slider = document.getElementById('music-vol-slider') as HTMLInputElement | null;
+    if (slider) {
+      slider.value = String(pct);
+      slider.classList.toggle('muted', effVol <= 0);
+    }
+
+    const thresholds = [0.01, 0.26, 0.51, 0.76];
+    document.querySelectorAll<HTMLButtonElement>('#music-bars .mq-bar-seg').forEach((bar, idx) => {
+      bar.classList.toggle('lit', effVol >= thresholds[idx]);
+    });
+  }
+
+  private refreshHomeMetaUI(): void {
+    const p = this.meta.profile;
+    const { tier, progressRatio } = getLeagueForTrophies(p.trophies);
+
+    document.getElementById('rank-icon')!.textContent = tier.icon;
+    const rankName = document.getElementById('rank-name')!;
+    rankName.textContent = tier.name;
+    rankName.style.color = tier.color;
+    document.getElementById('rank-trophies')!.textContent = `${p.trophies} 🏆`;
+    (document.getElementById('rank-fill') as HTMLElement).style.width = `${Math.round(progressRatio * 100)}%`;
+
+    document.getElementById('home-coins')!.textContent = String(p.coins);
+    document.getElementById('drawer-coins')!.textContent = String(p.coins);
+
+    const claimable = this.meta.countClaimableQuests();
+    const notif = document.getElementById('quest-notif')!;
+    notif.textContent = String(claimable);
+    notif.classList.toggle('hidden', claimable === 0);
+
+    document.querySelectorAll<HTMLButtonElement>('#brawler-picker .brawler-slot').forEach((btn) => {
+      btn.classList.toggle('selected', Number(btn.dataset.pit) === p.selectedPit);
+    });
+
+    const dailyKey = `bbb_daily_${getTodayDateString()}`;
+    const dailyBest = Number(sdk.readStorage(dailyKey) || '0');
+    const parts: string[] = [];
+    if (p.bestScore > 0) parts.push(`<span>BEST: <strong>${p.bestScore}</strong></span>`);
+    if (p.wins > 0) parts.push(`<span>WINS: <strong>${p.wins}</strong></span>`);
+    if (dailyBest > 0) parts.push(`<span>TODAY: <strong>${dailyBest}</strong></span>`);
+    this.bestScoreStrip.innerHTML = parts.join('');
+  }
+
+  private openMultiplayerLobby(customCode?: string): void {
+    this.currentRoomCode =
+      customCode || `BOOM-${Math.floor(1000 + Math.random() * 9000)}`;
+    document.getElementById('lobby-room-code')!.textContent = this.currentRoomCode;
+    this.lobbyOverlay.classList.remove('hidden');
+    this.lobbyCountdown = 5;
+    this.renderLobbySeats(1);
+
+    if (this.lobbyInterval !== null) window.clearInterval(this.lobbyInterval);
+    let filled = 1;
+    const statusEl = document.getElementById('lobby-status')!;
+    statusEl.textContent = `MATCHING PLAYERS... (${this.lobbyCountdown}s)`;
+
+    this.lobbyInterval = window.setInterval(() => {
+      this.lobbyCountdown--;
+      filled = Math.min(4, filled + 1);
+      this.renderLobbySeats(filled);
+      this.sfx.playChunkyClick(0.95 + filled * 0.06);
+
+      if (this.lobbyCountdown <= 0) {
+        this.closeLobby();
+        this.startNewMatch(this.makeMatchConfig('multiplayer'));
+      } else {
+        statusEl.textContent =
+          filled >= 4
+            ? `LOBBY FULL — STARTING IN ${this.lobbyCountdown}...`
+            : `BATTLE STARTS IN ${this.lobbyCountdown}...`;
+      }
+    }, 1000);
+  }
+
+  private renderLobbySeats(filledCount: number): void {
+    const humanId = this.meta.profile.selectedPit;
+    const fakeHandles = ['TurboFox', 'ZappyKid', 'NeonAce', 'Brawler99'];
+    const seatsEl = document.getElementById('lobby-seats')!;
+    let botIdx = 0;
+
+    seatsEl.innerHTML = PITS.map((pit) => {
+      const isHuman = pit.id === humanId;
+      const isJoined = isHuman || botIdx < filledCount - 1;
+      const label = isHuman ? 'YOU' : isJoined ? fakeHandles[pit.id] : 'SEARCHING...';
+      if (!isHuman) botIdx++;
+      return `
+        <div class="seat-card${isJoined ? '' : ' waiting'}" style="--seat-color:${pit.hex}">
+          <img src="${pit.mascotSprites.idle}" alt="${pit.name}" />
+          <div class="seat-name">${label}</div>
+          <div class="seat-status">${isJoined ? '✓ READY' : 'JOINING...'}</div>
+        </div>`;
+    }).join('');
+  }
+
+  private closeLobby(): void {
+    if (this.lobbyInterval !== null) {
+      window.clearInterval(this.lobbyInterval);
+      this.lobbyInterval = null;
+    }
+    this.lobbyOverlay.classList.add('hidden');
+  }
+
+  private openDrawer(tab: 'quests' | 'arenas' | 'balls'): void {
+    this.activeDrawerTab = tab;
+    this.drawerOverlay.classList.remove('hidden');
+    this.renderDrawer();
+  }
+
+  private renderDrawer(): void {
+    document.getElementById('drawer-coins')!.textContent = String(this.meta.profile.coins);
+    document.querySelectorAll<HTMLButtonElement>('.drawer-tabs .tab-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.tab === this.activeDrawerTab);
+    });
+
+    const body = document.getElementById('drawer-body')!;
+    if (this.activeDrawerTab === 'quests') {
+      body.innerHTML = this.meta.profile.quests
+        .map((q) => {
+          const pct = Math.min(100, Math.round((q.progress / q.target) * 100));
+          const ready = q.progress >= q.target;
+          return `
+            <div class="quest-row">
+              <div class="quest-info">
+                <div class="quest-title">${q.label}</div>
+                <div class="quest-bar"><div class="quest-fill" style="width:${pct}%"></div></div>
+                <div class="quest-prog">${q.progress} / ${q.target}</div>
+              </div>
+              <button class="claim-btn ${ready ? 'ready' : 'pending'}" data-claim="${q.id}" ${ready ? '' : 'disabled'}>
+                ${ready ? `CLAIM +${q.reward} 🪙` : `+${q.reward} 🪙`}
+              </button>
+            </div>`;
+        })
+        .join('');
+
+      body.querySelectorAll<HTMLButtonElement>('[data-claim]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const reward = this.meta.claimQuest(btn.dataset.claim!);
+          if (reward > 0) {
+            this.sfx.playCoinChime();
+            this.refreshHomeMetaUI();
+            this.renderDrawer();
+          }
+        });
+      });
+      return;
+    }
+
+    if (this.activeDrawerTab === 'arenas') {
+      body.innerHTML = `<div class="shop-grid">${ARENA_THEMES.map((t) => {
+        const unlocked = this.meta.profile.unlockedArenas.includes(t.id);
+        const equipped = this.meta.profile.selectedArena === t.id;
+        return `
+          <button class="shop-card${equipped ? ' equipped' : ''}" data-arena="${t.id}">
+            <div class="shop-swatch" style="background:${t.previewGrad}"></div>
+            <div class="shop-name">${t.name}</div>
+            <div class="shop-status">${
+              equipped ? '✓ EQUIPPED' : unlocked ? 'TAP TO EQUIP' : `UNLOCK • ${t.cost} 🪙`
+            }</div>
+          </button>`;
+      }).join('')}</div>`;
+
+      body.querySelectorAll<HTMLButtonElement>('[data-arena]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.arena as typeof this.meta.profile.selectedArena;
+          if (this.meta.selectOrBuyArena(id)) {
+            this.arena.setArenaTheme(id);
+            this.sfx.playCoinChime();
+            this.refreshHomeMetaUI();
+            this.renderDrawer();
+          }
+        });
+      });
+      return;
+    }
+
+    body.innerHTML = `<div class="shop-grid">${BALL_STYLES.map((s) => {
+      const unlocked = this.meta.profile.unlockedBallStyles.includes(s.id);
+      const equipped = this.meta.profile.selectedBallStyle === s.id;
+      const orbCls = s.id === 'plastic' ? '' : ` ${s.id}`;
+      return `
+        <button class="shop-card${equipped ? ' equipped' : ''}" data-ballstyle="${s.id}">
+          <div class="ball-swatch-row">
+            <span class="orb-preview${orbCls}" style="--orb-c:#f02438"></span>
+            <span class="orb-preview${orbCls}" style="--orb-c:#ffe814"></span>
+            <span class="orb-preview${orbCls}" style="--orb-c:#72e014"></span>
+            <span class="orb-preview${orbCls}" style="--orb-c:#00b4ff"></span>
+          </div>
+          <div class="shop-name">${s.name}</div>
+          <div class="quest-prog">${s.desc}</div>
+          <div class="shop-status">${
+            equipped ? '✓ EQUIPPED' : unlocked ? 'TAP TO EQUIP' : `UNLOCK • ${s.cost} 🪙`
+          }</div>
+        </button>`;
+    }).join('')}</div>`;
+
+    body.querySelectorAll<HTMLButtonElement>('[data-ballstyle]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.ballstyle as typeof this.meta.profile.selectedBallStyle;
+        if (this.meta.selectOrBuyBallStyle(id)) {
+          this.arena.setBallStyle(id);
+          this.sfx.playCoinChime();
+          this.refreshHomeMetaUI();
+          this.renderDrawer();
+        }
+      });
+    });
+  }
+
+  private shiftTimersAfterPause(): void {
+    if (this.pausedForTeach || this.pausedForSettings) return;
+    if (this.pauseStartedAt === null) return;
+    const pausedMs = Math.max(0, performance.now() - this.pauseStartedAt);
+    this.pauseStartedAt = null;
+    if (this.hubOverrideUntil > 0) this.hubOverrideUntil += pausedMs;
+    for (let i = 0; i < 4; i++) {
+      if (this.pitMoodOverrides[i].until > 0) this.pitMoodOverrides[i].until += pausedMs;
+      if (this.pitEyeNextAt[i] > 0) this.pitEyeNextAt[i] += pausedMs;
+      if (this.pitEyeEndAt[i] > 0) this.pitEyeEndAt[i] += pausedMs;
+    }
+  }
+
+  private clearTransientUI(): void {
+    if (this.burstTimeout !== null) {
+      window.clearTimeout(this.burstTimeout);
+      this.burstTimeout = null;
+    }
+    this.centerBurstEl.classList.add('hidden');
+    if (this.hubPopTimer !== null) {
+      window.clearTimeout(this.hubPopTimer);
+      this.hubPopTimer = null;
+    }
+    if (this.multPopTimer !== null) {
+      window.clearTimeout(this.multPopTimer);
+      this.multPopTimer = null;
+    }
+    for (let i = 0; i < 4; i++) {
+      if (this.boingTimers[i] !== null) {
+        window.clearTimeout(this.boingTimers[i]!);
+        this.boingTimers[i] = null;
+      }
+      if (this.pickerWinkTimers[i] !== null) {
+        window.clearTimeout(this.pickerWinkTimers[i]!);
+        this.pickerWinkTimers[i] = null;
+      }
+      this.pitBadgeEls[i]?.classList.remove('boing');
+    }
+    document.querySelectorAll<HTMLButtonElement>('#brawler-picker .brawler-slot').forEach((slot) => {
+      const id = Number(slot.dataset.pit) as PitId;
+      slot.classList.remove('winking');
+      const img = slot.querySelector('img') as HTMLImageElement | null;
+      if (img) img.src = PITS[id].mascotSprites.idle;
+    });
+    this.popupLayer.innerHTML = '';
+    this.arena.clearEffects();
+  }
+
+  private returnToHome(): void {
+    sdk.gameplayStop();
+    this.closeLobby();
+    this.clearTransientUI();
+    this.drawerOverlay.classList.add('hidden');
+    this.settingsOverlay.classList.add('hidden');
+    this.resultsOverlay.classList.add('hidden');
+    this.hudEl.classList.add('hidden');
+    this.pitHudLayer.classList.add('hidden');
+    this.centerHubEl.classList.add('hidden');
+    this.teachOverlayEl.classList.add('hidden');
+    this.pausedForTeach = false;
+    this.pausedForSettings = false;
+    this.pauseStartedAt = null;
+    this.lastRewardSummary = null;
+    this.input.clearGrab();
+    this.mascotFx.clear();
+    this.sim.phase = 'idle';
+    this.sim.diagonalsOpen = false;
+    this.sim.ffaWarningSeconds = 0;
+    this.sim.events = [];
+    for (const p of this.sim.players) {
+      p.rimFlash = 0;
+      p.rimRecoil = 0;
+    }
+    this.sfx.setBgmMode('menu');
+    this.spawnTitleShowcaseBalls();
+    this.refreshHomeMetaUI();
+    this.startOverlay.classList.remove('hidden');
+  }
+
+  private makeMatchConfig(mode: MatchConfig['mode']): MatchConfig {
+    const humanPitId = this.meta.profile.selectedPit;
+    if (mode === 'daily') {
+      const dateStr = getTodayDateString();
+      const seed = hashStringToSeed(`BISH_BASH_BOOM_${dateStr}`);
+      return { seed, isDaily: true, dailyDateStr: dateStr, humanPitId, mode, twist: ROUND_TWISTS[0] };
+    }
+    const seed = Math.floor(Math.random() * 0xffffffff);
+    return { seed, isDaily: false, humanPitId, mode, twist: ROUND_TWISTS[0] };
+  }
+
+  private startNewMatch(config: MatchConfig): void {
+    this.activeMode = config.mode;
+    this.startOverlay.classList.add('hidden');
+    this.lobbyOverlay.classList.add('hidden');
+    this.drawerOverlay.classList.add('hidden');
+    this.resultsOverlay.classList.add('hidden');
+    this.hudEl.classList.remove('hidden');
+    this.pitHudLayer.classList.remove('hidden');
+    this.centerHubEl.classList.remove('hidden');
+
+    this.clearTransientUI();
+    this.lastMult = 1;
+    this.hitstopTimer = 0;
+    this.hubOverrideUntil = 0;
+    this.pausedForTeach = false;
+    this.pausedForSettings = false;
+    this.pauseStartedAt = null;
+    this.lastRewardSummary = null;
+    this.settingsOverlay.classList.add('hidden');
+    this.teachOverlayEl.classList.add('hidden');
+    this.mascotFx.clear();
+
+    const now = performance.now();
+    for (let i = 0; i < 4; i++) {
+      this.pitMoodOverrides[i] = { mood: 'idle', until: 0 };
+      this.pitCurrentMood[i] = 'idle';
+      this.pitCurrentSrc[i] = PITS[i].mascotSprites.idle;
+      this.pitEyeEndAt[i] = 0;
+      this.pitEyeNextAt[i] = now + 1800 + i * 750 + Math.random() * 900;
+      const el = this.pitBadgeEls[i];
+      if (el) {
+        el.classList.toggle('is-human', i === config.humanPitId);
+        const imgEl = el.querySelector('.pit-mascot') as HTMLImageElement | null;
+        if (imgEl) imgEl.src = PITS[i].mascotSprites.idle;
+        el.classList.remove('mood-panic', 'mood-smug', 'mood-soot', 'mood-cheer', 'danger');
+      }
+    }
+
+    this.input.clearGrab();
+    this.bots.reset();
+    this.sim.startMatch(config);
+    this.sfx.setBgmMode('play');
+    sdk.gameplayStart();
+  }
+
+  private triggerSpotlightTeach(worldX: number, worldZ: number, title: string, body: string): void {
+    this.input.clearGrab();
+    if (!this.pausedForTeach && !this.pausedForSettings) {
+      this.pauseStartedAt = performance.now();
+    }
+    this.pausedForTeach = true;
+    this.teachOpenedAt = performance.now();
+    const pt = this.arena.projectWorldToScreen(worldX, 0.5, worldZ);
+    this.teachOverlayEl.style.setProperty('--spot-x', `${pt.x}px`);
+    this.teachOverlayEl.style.setProperty('--spot-y', `${pt.y}px`);
+    const rawY = pt.y > window.innerHeight * 0.5 ? pt.y - 175 : pt.y + 175;
+    const cardY = Math.min(Math.max(rawY, 96), window.innerHeight - 96);
+    const marginX = Math.min(175, window.innerWidth * 0.45);
+    const cardX = Math.min(Math.max(pt.x, marginX), window.innerWidth - marginX);
+    this.teachOverlayEl.style.setProperty('--card-x', `${cardX}px`);
+    this.teachOverlayEl.style.setProperty('--card-y', `${cardY}px`);
+    this.teachTitleEl.textContent = title;
+    this.teachBodyEl.textContent = body;
+    this.teachOverlayEl.classList.remove('hidden');
+  }
+
+  private fireCenterBurst(
+    text: string,
+    color = '#ffe033',
+    opts: { isNum?: boolean; hold?: boolean; durationMs?: number } = {}
+  ): void {
+    if (this.burstTimeout !== null) window.clearTimeout(this.burstTimeout);
+    this.centerBurstEl.textContent = text;
+    this.centerBurstEl.style.color = color;
+    this.centerBurstEl.className = `center-burst${opts.isNum ? ' countdown-num' : ''}${
+      opts.hold ? ' hold' : ''
+    }`;
+    void this.centerBurstEl.offsetWidth;
+    const ms = opts.durationMs ?? (opts.hold ? 1750 : 600);
+    this.burstTimeout = window.setTimeout(() => {
+      this.centerBurstEl.classList.add('hidden');
+    }, ms);
+  }
+
+  private flashCenterHub(icon: string, text: string, color = '#ffe033', holdMs = 1100): void {
+    this.hubIconEl.textContent = icon;
+    this.hubTextEl.textContent = text;
+    this.hubTextEl.style.color = color;
+    this.hubOverrideUntil = performance.now() + holdMs;
+    this.centerHubEl.classList.remove('pop');
+    void this.centerHubEl.offsetWidth;
+    this.centerHubEl.classList.add('pop');
+    if (this.hubPopTimer !== null) window.clearTimeout(this.hubPopTimer);
+    this.hubPopTimer = window.setTimeout(() => {
+      this.centerHubEl.classList.remove('pop');
+      this.hubPopTimer = null;
+    }, 220);
+  }
+
+  private bounceMascot(pitId: PitId): void {
+    const el = this.pitBadgeEls[pitId];
+    if (!el) return;
+    el.classList.add('boing');
+    if (this.boingTimers[pitId] !== null) window.clearTimeout(this.boingTimers[pitId]!);
+    this.boingTimers[pitId] = window.setTimeout(() => {
+      el.classList.remove('boing');
+      this.boingTimers[pitId] = null;
+    }, 180);
+  }
+
+  private setMascotMoodOverride(pitId: PitId, mood: MascotMood, durationMs: number): void {
+    this.pitMoodOverrides[pitId] = { mood, until: performance.now() + durationMs };
+  }
+
+  private spawnScorePopup(
+    worldX: number,
+    worldZ: number,
+    text: string,
+    colour: string,
+    subtext?: string,
+    big = false
+  ): void {
+    const pos = this.arena.projectWorldToScreen(worldX, 1.0, worldZ);
+    const el = document.createElement('div');
+    el.className = `score-popup${big ? ' big' : ''}`;
+    el.style.left = `${pos.x}px`;
+    el.style.top = `${pos.y}px`;
+    el.style.color = colour;
+    el.innerHTML = `<div class="pop-main">${text}</div>${
+      subtext ? `<div class="pop-sub">${subtext}</div>` : ''
+    }`;
+    this.popupLayer.appendChild(el);
+    window.setTimeout(() => el.remove(), 920);
+  }
+
+  private handleEvents(events: GameEvent[]): void {
+    const humanId = this.sim.humanPitId;
+    for (const ev of events) {
+      switch (ev.type) {
+        case 'intro_step':
+          if (ev.step === 'boingers') {
+            this.fireCenterBurst('BRAWLERS READY!', '#ffe033', { durationMs: 740 });
+            this.flashCenterHub('🥊', 'READY!', '#ffe033', 750);
+            this.sfx.playChunkyClick(0.95);
+          } else if (ev.step === 'balls') {
+            this.fireCenterBurst('BALLS READY!', '#00b4ff', { durationMs: 740 });
+            this.flashCenterHub('🔵', 'DROP!', '#00b4ff', 750);
+            this.sfx.playChunkyClick(1.05);
+          } else if (ev.step === 'count_3') {
+            this.fireCenterBurst('3', '#ffffff', { isNum: true, durationMs: 560 });
+            this.flashCenterHub('⏱', '3', '#ffffff', 560);
+            this.sfx.playChunkyClick(1.0);
+          } else if (ev.step === 'count_2') {
+            this.fireCenterBurst('2', '#ffe033', { isNum: true, durationMs: 560 });
+            this.flashCenterHub('⏱', '2', '#ffe033', 560);
+            this.sfx.playChunkyClick(1.12);
+          } else if (ev.step === 'count_1') {
+            this.fireCenterBurst('1', '#ff5263', { isNum: true, durationMs: 560 });
+            this.flashCenterHub('⏱', '1', '#ff5263', 560);
+            this.sfx.playChunkyClick(1.25);
+          } else {
+            this.fireCenterBurst('BOOM!', '#72e014', { durationMs: 720 });
+            this.flashCenterHub('🔥', 'GO!', '#72e014', 750);
+            this.sfx.playBannerStinger('brawl');
+            this.arena.triggerShake(0.38);
+          }
+          break;
+
+        case 'times_up':
+          sdk.gameplayStop();
+          this.sfx.setBgmMode('menu');
+          this.input.clearGrab();
+          this.fireCenterBurst("TIME'S UP!", '#ff3b4e', { hold: true, durationMs: 1750 });
+          this.flashCenterHub('🏁', "TIME'S UP!", '#ff3b4e', 1750);
+          this.sfx.playTimesUp();
+          this.arena.triggerShake(0.45);
+          break;
+
+        case 'phase_change':
+          if (ev.phase === 'ffa1') {
+            this.flashCenterHub('⚡', 'FREE FOR ALL!', '#ffe033', 1400);
+            this.sfx.playBannerStinger('ffa');
+            this.arena.triggerShake(0.35);
+            if (!this.seenFfaTeach) {
+              this.seenFfaTeach = true;
+              sdk.writeStorage(TEACH_FFA_KEY, '1');
+              this.triggerSpotlightTeach(
+                0,
+                0,
+                '⚡ FREE FOR ALL!',
+                'Diagonal lanes are OPEN! Snipe across for big bonus points.'
+              );
+            }
+          } else if (ev.phase === 'frenzy') {
+            this.sfx.setBgmMode('frenzy');
+            this.flashCenterHub('🔥', 'FINAL FRENZY!', '#ffae26', 1400);
+            this.sfx.playBannerStinger('ffa');
+            this.arena.triggerShake(0.4);
+          } else if (ev.phase === 'pressure') {
+            this.flashCenterHub('💣', 'BOMB DROP!', '#ff7b29', 1200);
+          }
+          break;
+
+        case 'countdown_tick':
+          this.sfx.playBannerStinger('countdown');
+          if (ev.reason === 'ffa') {
+            this.flashCenterHub('⚡', `OPEN IN ${ev.seconds}`, '#ffe033', 850);
+          } else {
+            this.flashCenterHub('⏱', `${ev.seconds}!`, '#ff4759', 800);
+          }
+          break;
+
+        case 'ball_drop':
+          if (ev.kind === 'bomb') {
+            this.flashCenterHub('💣', 'BOMB DROP!', '#ff6a2b', 950);
+          }
+          break;
+
+        case 'ball_bounce':
+          if (this.sim.phase !== 'idle' && this.sim.phase !== 'finished') {
+            this.sfx.playPlasticClack(ev.intensity);
+            if (ev.intensity > 0.35) {
+              this.arena.spawnRipple(ev.worldX, ev.worldZ, PITS[ev.pitId].rimHex, false);
+            }
+          }
+          break;
+
+        case 'rim_hit':
+          if (this.sim.phase !== 'idle' && this.sim.phase !== 'finished') {
+            this.arena.spawnBurst(ev.worldX, ev.worldZ, ev.hex, 4, false);
+          }
+          break;
+
+        case 'ball_launch':
+          this.bounceMascot(ev.fromPit);
+          if (ev.kind === 'bomb' || this.sim.players[ev.fromPit].multiplier >= 4) {
+            this.setMascotMoodOverride(ev.fromPit, 'smug', 1400);
+          }
+          if (ev.fromPit === humanId) {
+            this.sfx.playBoing(ev.isDiagonal, ev.kind === 'bomb');
+          }
+          break;
+
+        case 'ball_pop':
+          this.arena.spawnBurst(ev.worldX, ev.worldZ, ev.hex, 16, false);
+          this.arena.spawnRipple(ev.worldX, ev.worldZ, ev.hex, false);
+          this.sfx.playScorePop(this.sim.players[humanId].streak, false);
+          break;
+
+        case 'bomb_explode':
+          this.hitstopTimer = 0.04; // 40ms AAA hitstop impact freeze!
+          this.setMascotMoodOverride(ev.pitId, 'soot', 3200);
+          this.arena.spawnBurst(ev.worldX, ev.worldZ, '#ff6a00', 28, true);
+          this.arena.spawnRipple(ev.worldX, ev.worldZ, '#ff5500', true);
+          this.arena.triggerShake(0.85);
+          this.sfx.playExplosion();
+          break;
+
+        case 'overflow':
+          this.setMascotMoodOverride(ev.pitId, 'panic', 1600);
+          this.arena.triggerShake(0.45);
+          this.sfx.playExplosion();
+          break;
+
+        case 'clean_sweep':
+          this.hitstopTimer = 0.035;
+          this.setMascotMoodOverride(ev.pitId, 'cheer', 1800);
+          this.arena.spawnBurst(ev.worldX, ev.worldZ, '#7cffb2', 26, true);
+          this.arena.spawnRipple(ev.worldX, ev.worldZ, '#7cffb2', true);
+          this.sfx.playScorePop(10, true);
+          if (ev.pitId === humanId) sdk.happytime();
+          break;
+
+        case 'score_popup':
+          this.spawnScorePopup(ev.worldX, ev.worldZ, ev.text, ev.colour, ev.subtext, ev.big);
+          break;
+
+        case 'match_end':
+          this.showResults(ev.rankings);
+          break;
+      }
+    }
+  }
+
+  private syncHudPositions(): void {
+    const centerPos = this.arena.getCenterHubScreenAnchor();
+    this.centerHubEl.style.left = `${centerPos.x}px`;
+    this.centerHubEl.style.top = `${centerPos.y}px`;
+
+    for (let i = 0; i < 4; i++) {
+      const anchor = this.arena.getPitScreenAnchor(i as PitId);
+      const el = this.pitBadgeEls[i];
+      el.style.left = `${anchor.x}px`;
+      el.style.top = `${anchor.y}px`;
+    }
+  }
+
+  private updateHUD(): void {
+    const rem = Math.ceil(this.sim.getTimeRemaining());
+    this.timerTextEl.textContent = String(rem);
+    this.timerRingEl.classList.toggle('urgent', rem <= 10 && this.sim.isPlayable());
+    this.timerRingEl.classList.toggle('ffa', this.sim.diagonalsOpen);
+
+    this.syncHudPositions();
+
+    if (performance.now() > this.hubOverrideUntil && this.sim.isPlayable()) {
+      if (this.sim.diagonalsOpen) {
+        this.hubIconEl.textContent = this.sim.phase === 'frenzy' ? '🔥' : '⚡';
+        this.hubTextEl.textContent = this.sim.phase === 'frenzy' ? 'FRENZY!' : 'ALL OPEN';
+        this.hubTextEl.style.color = '#ffe033';
+      } else {
+        this.hubIconEl.textContent = '🔒';
+        this.hubTextEl.textContent = 'LOCKED';
+        this.hubTextEl.style.color = '#a6bcf0';
+      }
+    }
+
+    const human = this.sim.players[this.sim.humanPitId];
+    this.streakCountEl.textContent = `${human.streak} STREAK`;
+    this.multBadgeEl.textContent = `×${human.multiplier}`;
+    this.streakCardEl.classList.toggle('hot', human.multiplier >= 3 && human.multiplier < 5);
+    this.streakCardEl.classList.toggle('blazing', human.multiplier >= 5);
+
+    if (human.multiplier > this.lastMult) {
+      this.multBadgeEl.classList.add('pop');
+      if (this.multPopTimer !== null) window.clearTimeout(this.multPopTimer);
+      this.multPopTimer = window.setTimeout(() => {
+        this.multBadgeEl.classList.remove('pop');
+        this.multPopTimer = null;
+      }, 180);
+    }
+    this.lastMult = human.multiplier;
+
+    const prog = nextMultiplierProgress(human.streak);
+    this.streakFillEl.style.width = `${Math.round(prog.ratio * 100)}%`;
+
+    const nowMs = performance.now();
+    for (let i = 0; i < 4; i++) {
+      const pitId = i as PitId;
+      const el = this.pitBadgeEls[i];
+
+      const p = this.sim.players[pitId];
+      const load = this.sim.getPitLoadCount(pitId);
+      const hasBomb = this.sim.balls.some(
+        (b) => b.pitId === pitId && b.state !== 'flying' && b.kind === 'bomb'
+      );
+      const danger = load >= MAX_PIT_CAPACITY - 3;
+      el.classList.toggle('danger', danger);
+
+      let mood: MascotMood = 'idle';
+      const ov = this.pitMoodOverrides[i];
+      if (nowMs < ov.until) {
+        mood = ov.mood;
+      } else if (hasBomb || danger) {
+        mood = 'panic';
+      } else if (p.multiplier >= 4) {
+        mood = 'smug';
+      }
+
+      if (mood === 'panic' && this.pitCurrentMood[i] !== 'panic') {
+        this.pitEyeNextAt[i] = Math.min(this.pitEyeNextAt[i], nowMs + 320);
+      }
+
+      const altSrc = PITS[pitId].mascotAltSprites?.[mood];
+      let useAlt = false;
+      if (altSrc) {
+        if (nowMs >= this.pitEyeNextAt[i]) {
+          const holdMs = mood === 'panic' ? 220 : 280;
+          const gapMs = mood === 'panic' ? 650 + Math.random() * 550 : 2400 + Math.random() * 2400;
+          this.pitEyeEndAt[i] = nowMs + holdMs;
+          this.pitEyeNextAt[i] = this.pitEyeEndAt[i] + gapMs;
+        }
+        useAlt = nowMs < this.pitEyeEndAt[i];
+      }
+
+      const desiredSrc = useAlt && altSrc ? altSrc : PITS[pitId].mascotSprites[mood];
+      if (mood !== this.pitCurrentMood[i] || desiredSrc !== this.pitCurrentSrc[i]) {
+        this.pitCurrentMood[i] = mood;
+        this.pitCurrentSrc[i] = desiredSrc;
+        const imgEl = el.querySelector('.pit-mascot') as HTMLImageElement;
+        imgEl.src = desiredSrc;
+        el.classList.toggle('mood-panic', mood === 'panic');
+        el.classList.toggle('mood-smug', mood === 'smug');
+        el.classList.toggle('mood-soot', mood === 'soot');
+        el.classList.toggle('mood-cheer', mood === 'cheer');
+      }
+
+      const scoreEl = el.querySelector('[data-score]')!;
+      scoreEl.textContent = String(p.score);
+    }
+  }
+
+  private renderRewardRibbon(): void {
+    const r = this.lastRewardSummary;
+    const ribbon = document.getElementById('reward-ribbon')!;
+    if (!r) {
+      ribbon.innerHTML = '';
+      return;
+    }
+    const totalCoins = r.doubled ? r.baseCoins * 2 : r.baseCoins;
+    const tSign = r.trophyDelta >= 0 ? `+${r.trophyDelta}` : `${r.trophyDelta}`;
+    ribbon.innerHTML = `
+      <span class="reward-chip">+${totalCoins} 🪙</span>
+      <span class="reward-chip">${tSign} 🏆</span>
+      ${r.rankUpTo ? `<span class="reward-chip rankup">${r.rankUpTo.icon} RANK UP: ${r.rankUpTo.name}!</span>` : ''}
+    `;
+  }
+
+  private showResults(rankings: PlayerRanking[]): void {
+    this.input.clearGrab();
+    this.mascotFx.clear();
+    this.centerHubEl.classList.add('hidden');
+
+    const humanRank = rankings.find((r) => r.isHuman)!;
+    const humanState = this.sim.players[this.sim.humanPitId];
+    const headline = document.getElementById('results-headline')!;
+    const pillarsEl = document.getElementById('podium-pillars')!;
+
+    if (humanRank.rank === 1) {
+      headline.textContent = '🏆 BISH BASH CHAMPION!';
+      headline.style.color = '#ffe033';
+      this.sfx.playCoinChime();
+      sdk.happytime();
+    } else if (humanRank.rank === 2) {
+      headline.textContent = '🥈 2ND PLACE!';
+      headline.style.color = '#e6f0ff';
+    } else {
+      headline.textContent = `#${humanRank.rank} — REMATCH!`;
+      headline.style.color = '#ff7b6b';
+    }
+
+    this.lastRewardSummary = this.meta.recordMatchResult({
+      rank: humanRank.rank,
+      finalScore: humanRank.finalScore,
+      matches: humanState.correctDeliveries,
+      bombEscapes: humanState.bombEscapes,
+      maxStreak: humanState.maxStreak,
+      cleanSweeps: humanState.cleanSweeps,
+    });
+
+    if (this.sim.config.isDaily && this.sim.config.dailyDateStr) {
+      const dKey = `bbb_daily_${this.sim.config.dailyDateStr}`;
+      const prevDaily = Number(sdk.readStorage(dKey) || '0');
+      if (humanRank.finalScore > prevDaily) {
+        sdk.writeStorage(dKey, String(humanRank.finalScore));
+      }
+    }
+
+    const doubleBtn = document.getElementById('btn-double-coins') as HTMLButtonElement;
+    doubleBtn.disabled = false;
+    doubleBtn.querySelector('.mode-title')!.textContent = `📺 2× COINS (+${this.lastRewardSummary.baseCoins})`;
+    this.renderRewardRibbon();
+    this.refreshHomeMetaUI();
+
+    const visualOrder = [rankings[1], rankings[0], rankings[2], rankings[3]].filter(Boolean);
+    const medals = ['🥇', '🥈', '🥉', '4th'];
+
+    pillarsEl.innerHTML = visualOrder
+      .map((r) => {
+        const pitCfg = PITS[r.pitId];
+        const podiumMood: MascotMood =
+          r.rank === 1 ? 'cheer' : r.rank === 2 ? 'smug' : r.rank === 3 ? 'idle' : 'soot';
+        return `
+        <div class="pillar-col rank-${r.rank} mood-${podiumMood}" data-podium-mood="${podiumMood}" data-podium-id="podium-${r.pitId}" style="--p-color:${r.hex}">
+          <div class="pit-mascot-wrap">
+            <img class="pillar-mascot" src="${pitCfg.mascotSprites[podiumMood]}" alt="${r.name}" />
+          </div>
+          <div class="pillar-block">
+            <div class="pillar-medal">${medals[r.rank - 1]}</div>
+            <div class="pillar-name">${r.name}</div>
+            <div class="pillar-score">${r.finalScore}</div>
+            <div class="pillar-pen">${r.ballPenalty > 0 ? `−${r.ballPenalty} left` : 'Clean!'}</div>
+          </div>
+        </div>`;
+      })
+      .join('');
+
+    this.resultsOverlay.classList.remove('hidden');
+  }
+
+  private checkFirstBombInHumanPit(): void {
+    if (this.seenBombTeach || !this.sim.isPlayable() || this.pausedForTeach) return;
+    const humanId = this.sim.humanPitId;
+    const bomb = this.sim.balls.find(
+      (b) => b.kind === 'bomb' && b.pitId === humanId && b.state === 'in_pit'
+    );
+    if (!bomb) return;
+
+    this.seenBombTeach = true;
+    sdk.writeStorage(TEACH_BOMB_KEY, '1');
+    const cfg = PITS[humanId];
+    const msg =
+      bomb.lastSenderPit !== null
+        ? `Flick it out fast! You can't send it straight back to ${PITS[bomb.lastSenderPit].colourName}.`
+        : "Flick it to a neighbour before it blows! You can't send bombs straight back.";
+    this.triggerSpotlightTeach(cfg.x + bomb.lx, cfg.z + bomb.lz, '💣 HOT POTATO!', msg);
+  }
+
+  private collectMascotFxAnchors(): MascotAnchor[] {
+    const anchors: MascotAnchor[] = [];
+    if (!this.resultsOverlay.classList.contains('hidden')) {
+      const cols = this.resultsOverlay.querySelectorAll<HTMLElement>('[data-podium-mood]');
+      cols.forEach((col) => {
+        const img = col.querySelector<HTMLElement>('.pillar-mascot');
+        if (!img) return;
+        const rect = img.getBoundingClientRect();
+        if (rect.width <= 0) return;
+        anchors.push({
+          id: col.dataset.podiumId || 'podium',
+          x: rect.left + rect.width * 0.5,
+          y: rect.top + rect.height * 0.5,
+          radius: (img.offsetWidth || rect.width) * 0.5,
+          mood: (col.dataset.podiumMood as MascotMood) || 'idle',
+        });
+      });
+      return anchors;
+    }
+
+    if (this.sim.phase !== 'idle' && !this.pitHudLayer.classList.contains('hidden')) {
+      for (let i = 0; i < 4; i++) {
+        const img = this.pitBadgeEls[i]?.querySelector<HTMLElement>('.pit-mascot');
+        if (!img) continue;
+        const rect = img.getBoundingClientRect();
+        if (rect.width <= 0) continue;
+        anchors.push({
+          id: `pit-${i}`,
+          x: rect.left + rect.width * 0.5,
+          y: rect.top + rect.height * 0.5,
+          radius: (img.offsetWidth || rect.width) * 0.5,
+          mood: this.pitCurrentMood[i],
+        });
+      }
+    }
+    return anchors;
+  }
+
+  private loop = (now: number): void => {
+    const dt = Math.max(0, Math.min(0.05, (now - this.lastFrameTime) / 1000));
+    this.lastFrameTime = now;
+
+    if (this.hitstopTimer > 0) {
+      this.hitstopTimer = Math.max(0, this.hitstopTimer - dt);
+      this.arena.sync(this.sim, 0);
+      this.mascotFx.updateAndDraw(this.collectMascotFxAnchors(), 0);
+      requestAnimationFrame(this.loop);
+      return;
+    }
+
+    const isPaused = this.pausedForTeach || this.pausedForSettings;
+    if (!isPaused) {
+      this.sim.step(dt);
+      this.bots.update(this.sim, dt);
+      this.handleEvents(this.sim.drainEvents());
+      this.input.validateGrab();
+      this.checkFirstBombInHumanPit();
+    }
+    this.arena.sync(this.sim, isPaused ? 0 : dt);
+
+    if (!isPaused && this.sim.phase !== 'idle' && this.sim.phase !== 'finished') {
+      this.updateHUD();
+    }
+
+    this.mascotFx.updateAndDraw(this.collectMascotFxAnchors(), isPaused ? 0 : dt);
+    requestAnimationFrame(this.loop);
+  };
+}
+
+new BishBashBoomApp();

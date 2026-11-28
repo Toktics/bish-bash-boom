@@ -1,0 +1,1245 @@
+import * as THREE from 'three';
+import {
+  MAX_PIT_CAPACITY,
+  PITS,
+  PIT_RADIUS,
+  PIT_WALL_HEIGHT,
+} from '../game/constants';
+import { ARENA_THEMES, type ArenaThemeId, type BallStyleId } from '../game/meta';
+import type { BrawlSimulation } from '../game/simulation';
+import type { BallEntity, PitId } from '../game/types';
+import {
+  createArenaFloorTexture,
+  createBombTexture,
+  createPlasticBallTextures,
+  createSparkSpriteTexture,
+} from './textures';
+
+interface BallVisual {
+  group: THREE.Group;
+  mesh: THREE.Mesh;
+  shadow: THREE.Mesh;
+  trailMesh?: THREE.Mesh;
+  bombRig?: THREE.Group;
+  fuseMesh?: THREE.Mesh;
+  fuseCurve?: THREE.QuadraticBezierCurve3;
+  fuseSpark?: THREE.Sprite;
+  bombShader?: THREE.ShaderMaterial;
+  lastBurnBucket?: number;
+  kind: BallEntity['kind'];
+  targetPit: PitId | null;
+}
+
+interface Particle {
+  mesh: THREE.Mesh;
+  sharedMat: boolean;
+  vx: number;
+  vy: number;
+  vz: number;
+  life: number;
+  maxLife: number;
+  rotSpeed: number;
+}
+
+interface FloorRipple {
+  mesh: THREE.Mesh;
+  life: number;
+  maxLife: number;
+  startScale: number;
+  endScale: number;
+  initialOpacity: number;
+}
+
+/**
+ * Custom 3D glossy toy-plastic sphere shader tuned for straight-down orthographic view.
+ * Soft natural studio skylight sheen (no harsh white dot!), true Canary Yellow shadow,
+ * and clearly visible rotating 3D seams/emblems so tumbling reads unmistakably as 3D.
+ */
+function createGlossyToyBallMaterial(
+  baseHex: number,
+  isYellow: boolean,
+  emblemMap: THREE.Texture
+): THREE.ShaderMaterial {
+  const baseColor = new THREE.Color(baseHex);
+  // Keep yellow bright & sunny in shadow instead of turning muddy orange!
+  const deepColor = isYellow
+    ? new THREE.Color(0xc7a300)
+    : baseColor.clone().multiplyScalar(0.46);
+  const rimColor = baseColor.clone().lerp(new THREE.Color(0xffffff), 0.45);
+
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uBaseColor: { value: baseColor },
+      uDeepColor: { value: deepColor },
+      uRimColor: { value: rimColor },
+      uMap: { value: emblemMap },
+      uStyleMode: { value: 0 }, // 0=plastic, 1=chrome, 2=neon, 3=billiard
+    },
+    vertexShader: `
+      varying vec3 vViewNormal;
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        vViewNormal = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uBaseColor;
+      uniform vec3 uDeepColor;
+      uniform vec3 uRimColor;
+      uniform sampler2D uMap;
+      uniform float uStyleMode;
+      varying vec3 vViewNormal;
+      varying vec2 vUv;
+
+      void main() {
+        vec3 N = normalize(vViewNormal);
+        vec3 V = vec3(0.0, 0.0, 1.0);
+
+        vec3 L = normalize(vec3(-0.42, 0.52, 0.74));
+        float NdotL = dot(N, L);
+        float shade = smoothstep(-0.65, 0.88, NdotL);
+        vec3 col = mix(uDeepColor, uBaseColor, shade);
+
+        vec3 tex = texture2D(uMap, vUv).rgb;
+        col = mix(col, tex * (0.58 + 0.52 * shade), 0.56);
+
+        // Style 3: Pool Pro white stripe band
+        if (uStyleMode > 2.5) {
+          float band = smoothstep(0.18, 0.21, abs(vUv.y - 0.5));
+          col = mix(vec3(0.95, 0.96, 0.99) * (0.62 + 0.44 * shade), col, band);
+        }
+
+        // Style 1: Chrome Pinball high-contrast metallic reflection
+        if (uStyleMode > 0.5 && uStyleMode < 1.5) {
+          float bandRef = smoothstep(-0.15, 0.35, N.y) * 0.55;
+          col = mix(col * 0.72, uRimColor * 1.15, bandRef);
+        }
+
+        vec3 rimL = normalize(vec3(0.58, -0.62, 0.35));
+        float rimWrap = pow(max(0.0, dot(N, rimL)), 2.2) * pow(1.0 - max(0.0, N.z), 1.4);
+        col += uRimColor * rimWrap * 0.48;
+
+        float fresnel = pow(1.0 - max(0.0, N.z), uStyleMode > 1.5 && uStyleMode < 2.5 ? 2.1 : 3.4);
+        // Style 2: Neon Pulse electric rim glow
+        float rimBoost = (uStyleMode > 1.5 && uStyleMode < 2.5) ? 0.92 : 0.16;
+        col += uRimColor * fresnel * rimBoost;
+
+        vec3 H1 = normalize(L + V);
+        float specBroad = pow(max(0.0, dot(N, H1)), 16.0) * (uStyleMode > 0.5 && uStyleMode < 1.5 ? 0.62 : 0.36);
+        float specTight = pow(max(0.0, dot(N, H1)), 64.0) * (uStyleMode > 0.5 && uStyleMode < 1.5 ? 0.8 : 0.34);
+        col += vec3(1.0) * (specBroad + specTight);
+
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+}
+
+/**
+ * A1 Premium glossy charcoal toy-bomb shader with glowing heat-pulse as fuse runs down.
+ */
+function createGlossyBombMaterial(bombMap: THREE.Texture): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uMap: { value: bombMap },
+      uHeat: { value: 0.0 },
+    },
+    vertexShader: `
+      varying vec3 vViewNormal;
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        vViewNormal = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D uMap;
+      uniform float uHeat;
+      varying vec3 vViewNormal;
+      varying vec2 vUv;
+
+      void main() {
+        vec3 N = normalize(vViewNormal);
+        vec3 V = vec3(0.0, 0.0, 1.0);
+        vec3 L = normalize(vec3(-0.45, 0.55, 0.72));
+        float shade = smoothstep(-0.55, 0.88, dot(N, L));
+
+        vec3 base = mix(vec3(0.08, 0.10, 0.16), vec3(0.22, 0.26, 0.35), shade);
+        vec3 tex = texture2D(uMap, vUv).rgb;
+        vec3 col = mix(base, tex * (0.72 + 0.42 * shade), 0.78);
+
+        // Cool steel rim highlight
+        float fresnel = pow(1.0 - max(0.0, N.z), 2.8);
+        col += vec3(0.45, 0.55, 0.75) * fresnel * 0.35;
+
+        // Soft glossy studio sheen
+        vec3 H = normalize(L + V);
+        col += vec3(1.0) * (pow(max(0.0, dot(N, H)), 18.0) * 0.38 + pow(max(0.0, dot(N, H)), 64.0) * 0.32);
+
+        // Urgent fiery heat glow as fuse runs out
+        col += vec3(1.0, 0.26, 0.05) * uHeat * (0.28 + 0.55 * fresnel);
+
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+}
+
+export class ArenaScene {
+  public readonly renderer: THREE.WebGLRenderer;
+  public readonly scene: THREE.Scene;
+  public readonly camera: THREE.OrthographicCamera;
+
+  private ballVisuals = new Map<number, BallVisual>();
+  private particles: Particle[] = [];
+  private ripples: FloorRipple[] = [];
+  private rippleGeo = new THREE.RingGeometry(0.76, 1.0, 32);
+
+  private floorMaterial!: THREE.MeshStandardMaterial;
+  private pitFloorMaterials: THREE.MeshStandardMaterial[] = [];
+  private pitCollarMaterials: THREE.MeshStandardMaterial[] = [];
+  private pitGroups: THREE.Group[] = [];
+  private pitRimMaterials: THREE.MeshStandardMaterial[] = [];
+  private pitInnerGlowMaterials: THREE.MeshBasicMaterial[] = [];
+  private pitFillMeshes: THREE.Mesh[] = [];
+  private pitLastFillCount: number[] = [-1, -1, -1, -1];
+  private diagonalRailMeshes: THREE.Mesh[] = [];
+  private diagonalDashGroups: THREE.Group[] = [];
+  private diagonalRailMaterials: THREE.MeshStandardMaterial[] = [];
+  private centerCoreMat!: THREE.MeshStandardMaterial;
+  private centerRingMesh!: THREE.Mesh;
+  private centerLight!: THREE.PointLight;
+  /** Pre-allocated bomb firelights so adding/removing bombs NEVER triggers WebGL shader recompilation! */
+  private bombLightPool: THREE.PointLight[] = [];
+
+  private aimGroup = new THREE.Group();
+  private aimSelectRing!: THREE.Mesh;
+  private aimChevron!: THREE.Mesh;
+  private aimFlickX = 0;
+  private aimFlickZ = 0;
+
+  private sphereGeo = new THREE.SphereGeometry(1, 44, 34);
+  private shadowGeo = new THREE.CircleGeometry(1, 24);
+  private particleGeo = new THREE.SphereGeometry(0.15, 10, 8);
+  private sparkMaterials: THREE.MeshBasicMaterial[] = [
+    new THREE.MeshBasicMaterial({ color: 0xffffff }),
+    new THREE.MeshBasicMaterial({ color: 0xffe44d }),
+    new THREE.MeshBasicMaterial({ color: 0xff6a1a }),
+  ];
+  private burstMaterialCache = new Map<string, THREE.MeshStandardMaterial>();
+  private shadowMat = new THREE.MeshBasicMaterial({
+    color: 0x000000,
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false,
+  });
+
+  private plasticMaterials: THREE.ShaderMaterial[] = [];
+  private bombTexture!: THREE.CanvasTexture;
+  private sparkTexture!: THREE.CanvasTexture;
+
+  private shakeAmount = 0;
+  private baseCamPos = new THREE.Vector3(0, 26, 0);
+  private clockTime = 0;
+  private viewportW = window.innerWidth;
+  private viewportH = window.innerHeight;
+  private projVec = new THREE.Vector3();
+
+  constructor(private container: HTMLElement) {
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x0c1b4a);
+
+    const w = container.clientWidth || window.innerWidth;
+    const h = container.clientHeight || window.innerHeight;
+    this.camera = new THREE.OrthographicCamera(-10, 10, 10, -10, 0.5, 60);
+    this.camera.up.set(0, 0, -1);
+    this.camera.position.copy(this.baseCamPos);
+    this.camera.lookAt(0, 0, 0);
+
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setClearColor(0x0c1b4a, 1);
+    this.renderer.setSize(w, h);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.02;
+    container.appendChild(this.renderer.domElement);
+
+    this.initMaterials();
+    this.initLights();
+    this.buildArena();
+    this.buildAimPreview();
+
+    window.addEventListener('resize', this.handleResize);
+    this.handleResize();
+  }
+
+  private initMaterials(): void {
+    this.plasticMaterials = PITS.map((pit) => {
+      const { map } = createPlasticBallTextures(pit);
+      return createGlossyToyBallMaterial(pit.hexNum, pit.colourName === 'YELLOW', map);
+    });
+
+    this.bombTexture = createBombTexture();
+    this.sparkTexture = createSparkSpriteTexture();
+  }
+
+  private initLights(): void {
+    const hemi = new THREE.HemisphereLight(0xdceaff, 0x0c1324, 0.6);
+    this.scene.add(hemi);
+
+    const key = new THREE.DirectionalLight(0xffffff, 1.55);
+    key.position.set(-7.5, 19, -6.5);
+    key.castShadow = true;
+    key.shadow.mapSize.set(2048, 2048);
+    key.shadow.camera.near = 4;
+    key.shadow.camera.far = 42;
+    const d = 12.5;
+    key.shadow.camera.left = -d;
+    key.shadow.camera.right = d;
+    key.shadow.camera.top = d;
+    key.shadow.camera.bottom = -d;
+    key.shadow.bias = -0.0005;
+    this.scene.add(key);
+
+    this.centerLight = new THREE.PointLight(0xffd426, 0.4, 14, 1.6);
+    this.centerLight.position.set(0, 1.6, 0);
+    this.scene.add(this.centerLight);
+
+    // Pre-allocate 2 bomb firelights (intensity 0 when unused -> zero runtime shader recompiles!)
+    for (let i = 0; i < 2; i++) {
+      const bl = new THREE.PointLight(0xff7722, 0, 4.2, 2);
+      bl.position.set(0, -10, 0);
+      this.scene.add(bl);
+      this.bombLightPool.push(bl);
+    }
+  }
+
+  private buildArena(): void {
+    const floorTex = createArenaFloorTexture();
+    this.floorMaterial = new THREE.MeshStandardMaterial({
+      map: floorTex,
+      roughness: 0.85,
+      metalness: 0.1,
+    });
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(42, 42), this.floorMaterial);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = -0.04;
+    floor.receiveShadow = true;
+    this.scene.add(floor);
+
+    // Adjacent open lane tracks (always open — crisp glowing teal/blue tracks)
+    const adjPairs: [PitId, PitId][] = [
+      [0, 1],
+      [1, 3],
+      [3, 2],
+      [2, 0],
+    ];
+    for (const [a, b] of adjPairs) {
+      this.buildAdjacentLane(PITS[a], PITS[b]);
+    }
+
+    // Diagonal lanes: solid glowing golden bridge when OPEN, dashed locked indicators when CLOSED
+    this.buildDiagonalLane(PITS[0], PITS[3]);
+    this.buildDiagonalLane(PITS[1], PITS[2]);
+
+    // Center Reactor Hub (hosts live in-game messages!)
+    const base = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.75, 1.92, 0.34, 40),
+      new THREE.MeshStandardMaterial({
+        color: 0x162036,
+        roughness: 0.42,
+        metalness: 0.5,
+      })
+    );
+    base.position.y = 0.14;
+    base.receiveShadow = true;
+    this.scene.add(base);
+
+    this.centerCoreMat = new THREE.MeshStandardMaterial({
+      color: 0x1f2c48,
+      emissive: new THREE.Color(0x16223b),
+      emissiveIntensity: 0.65,
+      roughness: 0.3,
+      metalness: 0.35,
+    });
+    const centerCore = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.48, 1.48, 0.38, 40),
+      this.centerCoreMat
+    );
+    centerCore.position.y = 0.16;
+    this.scene.add(centerCore);
+
+    this.centerRingMesh = new THREE.Mesh(
+      new THREE.TorusGeometry(1.58, 0.12, 14, 48),
+      new THREE.MeshStandardMaterial({
+        color: 0x5c73a3,
+        emissive: new THREE.Color(0x304570),
+        emissiveIntensity: 0.6,
+        roughness: 0.25,
+        metalness: 0.6,
+      })
+    );
+    this.centerRingMesh.rotation.x = Math.PI / 2;
+    this.centerRingMesh.position.y = 0.36;
+    this.scene.add(this.centerRingMesh);
+
+    // 4 BIG identical trampoline circular pits
+    for (const pit of PITS) {
+      const group = new THREE.Group();
+      group.position.set(pit.x, 0, pit.z);
+      this.pitGroups.push(group);
+
+      const pitFloorMat = new THREE.MeshStandardMaterial({
+        color: 0x0d1736,
+        roughness: 0.72,
+        metalness: 0.14,
+      });
+      this.pitFloorMaterials.push(pitFloorMat);
+      const pitFloor = new THREE.Mesh(
+        new THREE.CylinderGeometry(PIT_RADIUS, PIT_RADIUS, 0.12, 60),
+        pitFloorMat
+      );
+      pitFloor.position.y = -0.05;
+      pitFloor.receiveShadow = true;
+      group.add(pitFloor);
+
+      // Subtle trampoline center target circle on pit bed
+      const bedMark = new THREE.Mesh(
+        new THREE.RingGeometry(0.95, 1.06, 40),
+        new THREE.MeshBasicMaterial({
+          color: pit.hexNum,
+          transparent: true,
+          opacity: 0.14,
+          depthWrite: false,
+        })
+      );
+      bedMark.rotation.x = -Math.PI / 2;
+      bedMark.position.y = 0.02;
+      bedMark.renderOrder = 1;
+      group.add(bedMark);
+
+      const innerGlowMat = new THREE.MeshBasicMaterial({
+        color: pit.hexNum,
+        transparent: true,
+        opacity: pit.isHuman ? 0.22 : 0.12,
+        depthWrite: false,
+      });
+      this.pitInnerGlowMaterials.push(innerGlowMat);
+      const innerRing = new THREE.Mesh(
+        new THREE.RingGeometry(PIT_RADIUS - 0.44, PIT_RADIUS - 0.08, 60),
+        innerGlowMat
+      );
+      innerRing.rotation.x = -Math.PI / 2;
+      innerRing.position.y = 0.03;
+      innerRing.renderOrder = 2;
+      group.add(innerRing);
+
+      // Peripheral fullness gauge arc inside the trampoline edge!
+      const fillMesh = new THREE.Mesh(
+        new THREE.RingGeometry(PIT_RADIUS - 0.34, PIT_RADIUS - 0.1, 48, 1, Math.PI / 2, 0.01),
+        new THREE.MeshBasicMaterial({
+          color: pit.hexNum,
+          transparent: true,
+          opacity: 0.55,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        })
+      );
+      fillMesh.rotation.x = -Math.PI / 2;
+      fillMesh.position.y = 0.04;
+      fillMesh.renderOrder = 3;
+      this.pitFillMeshes.push(fillMesh);
+      group.add(fillMesh);
+
+      const collarMat = new THREE.MeshStandardMaterial({
+        color: 0x162756,
+        roughness: 0.42,
+        metalness: 0.45,
+      });
+      this.pitCollarMaterials.push(collarMat);
+      const collar = new THREE.Mesh(
+        new THREE.TorusGeometry(PIT_RADIUS + 0.12, 0.38, 18, 64),
+        collarMat
+      );
+      collar.rotation.x = Math.PI / 2;
+      collar.position.y = 0.24;
+      collar.castShadow = true;
+      collar.receiveShadow = true;
+      group.add(collar);
+
+      const rimMat = new THREE.MeshStandardMaterial({
+        color: pit.hexNum,
+        emissive: new THREE.Color(pit.hexNum),
+        emissiveIntensity: pit.isHuman ? 0.55 : 0.38,
+        roughness: 0.26,
+        metalness: 0.1,
+      });
+      this.pitRimMaterials.push(rimMat);
+      const rim = new THREE.Mesh(
+        new THREE.TorusGeometry(PIT_RADIUS + 0.04, 0.24, 18, 64),
+        rimMat
+      );
+      rim.rotation.x = Math.PI / 2;
+      rim.position.y = PIT_WALL_HEIGHT * 0.62;
+      rim.castShadow = true;
+      group.add(rim);
+
+      // Tactile trampoline pad stitch ribs around the rim
+      const ribGeo = new THREE.BoxGeometry(0.11, 0.1, 0.52);
+      const ribMat = new THREE.MeshStandardMaterial({
+        color: 0x0b1533,
+        roughness: 0.5,
+      });
+      for (let s = 0; s < 12; s++) {
+        const a = (s / 12) * Math.PI * 2;
+        const rib = new THREE.Mesh(ribGeo, ribMat);
+        rib.position.set(
+          Math.cos(a) * (PIT_RADIUS + 0.04),
+          PIT_WALL_HEIGHT * 0.88,
+          Math.sin(a) * (PIT_RADIUS + 0.04)
+        );
+        rib.rotation.y = -a + Math.PI / 2;
+        group.add(rib);
+      }
+
+      this.scene.add(group);
+    }
+  }
+
+  private buildAdjacentLane(a: (typeof PITS)[number], b: (typeof PITS)[number]): void {
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const dist = Math.hypot(dx, dz);
+    const length = Math.max(0.8, dist - PIT_RADIUS * 1.9);
+    const midX = (a.x + b.x) / 2;
+    const midZ = (a.z + b.z) / 2;
+    const angle = Math.atan2(dx, dz);
+
+    const rail = new THREE.Mesh(
+      new THREE.BoxGeometry(0.54, 0.14, length),
+      new THREE.MeshStandardMaterial({
+        color: 0x4be38a,
+        emissive: new THREE.Color(0x1db860),
+        emissiveIntensity: 0.45,
+        roughness: 0.35,
+        metalness: 0.4,
+      })
+    );
+    rail.position.set(midX, 0.08, midZ);
+    rail.rotation.y = angle;
+    rail.receiveShadow = true;
+    this.scene.add(rail);
+  }
+
+  private buildDiagonalLane(a: (typeof PITS)[number], b: (typeof PITS)[number]): void {
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const dist = Math.hypot(dx, dz);
+    const length = dist - PIT_RADIUS * 1.9;
+    const midX = (a.x + b.x) / 2;
+    const midZ = (a.z + b.z) / 2;
+    const angle = Math.atan2(dx, dz);
+
+    // Solid glowing lane shown when OPEN
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0xffd426,
+      emissive: new THREE.Color(0xffb800),
+      emissiveIntensity: 1.2,
+      roughness: 0.3,
+      metalness: 0.4,
+    });
+    this.diagonalRailMaterials.push(mat);
+
+    const solidRail = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.16, length), mat);
+    solidRail.position.set(midX, 0.09, midZ);
+    solidRail.rotation.y = angle;
+    solidRail.visible = false;
+    this.diagonalRailMeshes.push(solidRail);
+    this.scene.add(solidRail);
+
+    // Dashed closed-lane markers shown when LOCKED
+    const dashGroup = new THREE.Group();
+    dashGroup.position.set(midX, 0.08, midZ);
+    dashGroup.rotation.y = angle;
+    const dashMat = new THREE.MeshBasicMaterial({
+      color: 0x56678a,
+      transparent: true,
+      opacity: 0.45,
+    });
+    const steps = 7;
+    for (let i = 0; i < steps; i++) {
+      const zPos = -length / 2 + ((i + 0.5) / steps) * length;
+      if (Math.abs(zPos) < 1.85) continue; // skip under center hub
+      const dash = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.06, 0.42), dashMat);
+      dash.position.set(0, 0, zPos);
+      dashGroup.add(dash);
+    }
+    this.diagonalDashGroups.push(dashGroup);
+    this.scene.add(dashGroup);
+  }
+
+  private buildAimPreview(): void {
+    this.aimSelectRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.8, 0.98, 32),
+      new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.9,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    this.aimSelectRing.rotation.x = -Math.PI / 2;
+    this.aimSelectRing.position.y = 0.12;
+    this.aimSelectRing.renderOrder = 5;
+    this.aimSelectRing.visible = false;
+    this.aimGroup.add(this.aimSelectRing);
+
+    const shape = new THREE.Shape();
+    shape.moveTo(0, 0.42);
+    shape.lineTo(-0.32, -0.18);
+    shape.lineTo(0, -0.02);
+    shape.lineTo(0.32, -0.18);
+    shape.closePath();
+    const chevGeo = new THREE.ShapeGeometry(shape);
+    this.aimChevron = new THREE.Mesh(
+      chevGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.92,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    this.aimChevron.rotation.x = -Math.PI / 2;
+    this.aimChevron.position.y = 0.72;
+    this.aimChevron.renderOrder = 6;
+    this.aimChevron.visible = false;
+    this.aimGroup.add(this.aimChevron);
+
+    this.scene.add(this.aimGroup);
+  }
+
+  public setAimPreview(ball: BallEntity | null, flickDirX = 0, flickDirZ = 0): void {
+    this.aimFlickX = flickDirX;
+    this.aimFlickZ = flickDirZ;
+    if (!ball) {
+      this.aimSelectRing.visible = false;
+      this.aimChevron.visible = false;
+      return;
+    }
+
+    const fromCfg = PITS[ball.pitId];
+    const bx = fromCfg.x + ball.lx;
+    const bz = fromCfg.z + ball.lz;
+
+    this.aimSelectRing.visible = true;
+    this.aimSelectRing.position.set(bx, 0.12, bz);
+    const s = ball.radius * 1.32;
+    this.aimSelectRing.scale.set(s, s, 1);
+
+    const len = Math.hypot(flickDirX, flickDirZ);
+    if (len < 0.25) {
+      this.aimChevron.visible = false;
+      return;
+    }
+
+    const nx = flickDirX / len;
+    const nz = flickDirZ / len;
+    this.aimChevron.visible = true;
+    this.aimChevron.position.set(bx + nx * (ball.radius + 0.55), 0.72, bz + nz * (ball.radius + 0.55));
+    this.aimChevron.rotation.set(-Math.PI / 2, 0, Math.atan2(-nx, -nz));
+  }
+
+  public setArenaTheme(themeId: ArenaThemeId): void {
+    const theme = ARENA_THEMES.find((t) => t.id === themeId) ?? ARENA_THEMES[0];
+    this.scene.background = new THREE.Color(theme.bgHex);
+    this.renderer.setClearColor(theme.bgHex, 1);
+    const oldMap = this.floorMaterial.map;
+    this.floorMaterial.map = createArenaFloorTexture(theme);
+    this.floorMaterial.needsUpdate = true;
+    oldMap?.dispose();
+
+    for (const m of this.pitFloorMaterials) m.color.setHex(theme.pitBedHex);
+    for (const m of this.pitCollarMaterials) m.color.setHex(theme.collarHex);
+  }
+
+  public setBallStyle(styleId: BallStyleId): void {
+    const mode =
+      styleId === 'chrome' ? 1 : styleId === 'neon' ? 2 : styleId === 'billiard' ? 3 : 0;
+    for (const mat of this.plasticMaterials) {
+      mat.uniforms.uStyleMode.value = mode;
+    }
+  }
+
+  public clearEffects(): void {
+    for (const p of this.particles) {
+      this.scene.remove(p.mesh);
+      if (!p.sharedMat) (p.mesh.material as THREE.Material).dispose();
+    }
+    this.particles.length = 0;
+
+    for (const rp of this.ripples) {
+      this.scene.remove(rp.mesh);
+      (rp.mesh.material as THREE.Material).dispose();
+    }
+    this.ripples.length = 0;
+
+    this.shakeAmount = 0;
+    this.camera.position.copy(this.baseCamPos);
+    for (const bl of this.bombLightPool) bl.intensity = 0;
+  }
+
+  public spawnRipple(worldX: number, worldZ: number, hex: string, big = false): void {
+    if (this.ripples.length > 28) return;
+    const initialOpacity = big ? 0.72 : 0.48;
+    const mat = new THREE.MeshBasicMaterial({
+      color: hex,
+      transparent: true,
+      opacity: initialOpacity,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(this.rippleGeo, mat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(worldX, 0.05, worldZ);
+    mesh.renderOrder = 4;
+    const startScale = big ? 0.55 : 0.32;
+    mesh.scale.setScalar(startScale);
+    this.scene.add(mesh);
+    this.ripples.push({
+      mesh,
+      life: 0,
+      maxLife: big ? 0.42 : 0.28,
+      startScale,
+      endScale: big ? 2.6 : 1.35,
+      initialOpacity,
+    });
+  }
+
+  public triggerShake(amount: number): void {
+    this.shakeAmount = Math.max(this.shakeAmount, amount);
+  }
+
+  public spawnBurst(worldX: number, worldZ: number, hex: string, count = 14, big = false): void {
+    if (this.particles.length >= 180) return;
+    let mat = this.burstMaterialCache.get(hex);
+    if (!mat) {
+      const color = new THREE.Color(hex);
+      mat = new THREE.MeshStandardMaterial({
+        color,
+        emissive: color,
+        emissiveIntensity: 0.65,
+        roughness: 0.2,
+      });
+      this.burstMaterialCache.set(hex, mat);
+    }
+    const allowed = Math.min(count, 180 - this.particles.length);
+    for (let i = 0; i < allowed; i++) {
+      const mesh = new THREE.Mesh(this.particleGeo, mat);
+      const scale = big ? 1.1 + Math.random() * 1.2 : 0.65 + Math.random() * 0.8;
+      mesh.scale.setScalar(scale);
+      mesh.position.set(worldX, 0.6, worldZ);
+      this.scene.add(mesh);
+
+      const angle = Math.random() * Math.PI * 2;
+      const speed = (big ? 5.5 : 3.4) + Math.random() * 4.5;
+      this.particles.push({
+        mesh,
+        sharedMat: true,
+        vx: Math.cos(angle) * speed,
+        vy: (big ? 5.5 : 3.5) + Math.random() * 4.5,
+        vz: Math.sin(angle) * speed,
+        life: 0,
+        maxLife: 0.45 + Math.random() * 0.35,
+        rotSpeed: (Math.random() - 0.5) * 12,
+      });
+    }
+  }
+
+  public sync(sim: BrawlSimulation, dt: number): void {
+    this.clockTime += dt;
+
+    // 1. Diagonal open vs closed lanes + Center Hub glow
+    const ffaOpen = sim.diagonalsOpen;
+    const warning = sim.ffaWarningSeconds > 0;
+    const pulse = 0.5 + 0.5 * Math.sin(this.clockTime * (warning ? 16 : 6));
+
+    for (let i = 0; i < this.diagonalRailMeshes.length; i++) {
+      this.diagonalRailMeshes[i].visible = ffaOpen;
+      this.diagonalDashGroups[i].visible = !ffaOpen;
+      if (ffaOpen) {
+        this.diagonalRailMaterials[i].emissiveIntensity = 1.15 + pulse * 0.55;
+      }
+    }
+
+    const ringMat = this.centerRingMesh.material as THREE.MeshStandardMaterial;
+    if (ffaOpen) {
+      this.centerCoreMat.color.setHex(0x3d2e08);
+      this.centerCoreMat.emissive.setHex(0x9e7100);
+      this.centerCoreMat.emissiveIntensity = 0.85 + pulse * 0.45;
+      ringMat.color.setHex(0xffd426);
+      ringMat.emissive.setHex(0xffb000);
+      ringMat.emissiveIntensity = 1.4 + pulse * 0.4;
+      this.centerLight.intensity = 2.2 + pulse * 0.8;
+      this.centerRingMesh.rotation.z += dt * 3.2;
+    } else if (warning) {
+      this.centerCoreMat.color.setHex(0x3a250a);
+      this.centerCoreMat.emissive.setHex(0xb85c00);
+      this.centerCoreMat.emissiveIntensity = 0.6 + pulse * 0.9;
+      ringMat.color.setHex(0xffae26);
+      ringMat.emissive.setHex(0xff7700);
+      ringMat.emissiveIntensity = 1.0 + pulse * 0.8;
+      this.centerLight.intensity = 1.2 + pulse * 1.2;
+      this.centerRingMesh.rotation.z += dt * 5.5;
+    } else {
+      this.centerCoreMat.color.setHex(0x1b2740);
+      this.centerCoreMat.emissive.setHex(0x142038);
+      this.centerCoreMat.emissiveIntensity = 0.55;
+      ringMat.color.setHex(0x5c73a3);
+      ringMat.emissive.setHex(0x2e426b);
+      ringMat.emissiveIntensity = 0.5;
+      this.centerLight.intensity = 0.35;
+      this.centerRingMesh.rotation.z += dt * 0.35;
+    }
+
+    // 2. Pit rim flashes, trampoline physical recoil & peripheral fullness gauge
+    for (let i = 0; i < 4; i++) {
+      const pitId = i as PitId;
+      const player = sim.players[pitId];
+      const cfg = PITS[pitId];
+      const load = sim.getPitLoadCount(pitId);
+      const danger = load >= MAX_PIT_CAPACITY - 3;
+
+      // Physical trampoline ring recoil flex!
+      const recoilScale = 1 + Math.sin(player.rimRecoil * Math.PI) * 0.038;
+      this.pitGroups[i].scale.set(recoilScale, 1, recoilScale);
+
+      // Update peripheral rim fullness arc when load changes
+      if (load !== this.pitLastFillCount[i]) {
+        this.pitLastFillCount[i] = load;
+        const ratio = Math.min(1, load / MAX_PIT_CAPACITY);
+        const fillMesh = this.pitFillMeshes[i];
+        fillMesh.geometry.dispose();
+        fillMesh.geometry = new THREE.RingGeometry(
+          PIT_RADIUS - 0.34,
+          PIT_RADIUS - 0.1,
+          48,
+          1,
+          Math.PI / 2,
+          Math.max(0.01, ratio * Math.PI * 2)
+        );
+        fillMesh.visible = load > 0;
+      }
+      const fillMat = this.pitFillMeshes[i].material as THREE.MeshBasicMaterial;
+      fillMat.color.setHex(danger ? 0xff2a44 : cfg.hexNum);
+      fillMat.opacity = danger ? 0.55 + 0.35 * Math.sin(this.clockTime * 16) : 0.48;
+
+      const isHumanPit = pitId === sim.humanPitId;
+      const rimMat = this.pitRimMaterials[i];
+      if (player.rimFlash > 0.02) {
+        rimMat.emissive.set(player.rimFlashColour);
+        rimMat.emissiveIntensity = 0.5 + player.rimFlash * 1.4;
+      } else if (danger) {
+        const warnPulse = 0.5 + 0.5 * Math.sin(this.clockTime * 14);
+        rimMat.emissive.setHex(0xff2233);
+        rimMat.emissiveIntensity = 0.6 + warnPulse * 1.0;
+      } else {
+        rimMat.emissive.setHex(cfg.hexNum);
+        rimMat.emissiveIntensity = isHumanPit ? 0.58 : 0.36;
+      }
+
+      this.pitInnerGlowMaterials[i].opacity = danger
+        ? 0.22 + 0.22 * Math.sin(this.clockTime * 14)
+        : isHumanPit
+          ? 0.24
+          : 0.12;
+    }
+
+    // 3. Sync 3D ball meshes (and update pooled bomb lights + live grabbed-ball aim ring)
+    const activeIds = new Set<number>();
+    let bombLightIdx = 0;
+    for (const bl of this.bombLightPool) bl.intensity = 0;
+
+    for (const ball of sim.balls) {
+      activeIds.add(ball.id);
+      let vis = this.ballVisuals.get(ball.id);
+      if (!vis) {
+        vis = this.createBallVisual(ball);
+        this.ballVisuals.set(ball.id, vis);
+      }
+
+      let wx: number;
+      let wz: number;
+      let wy: number;
+
+      if (ball.state === 'flying' && ball.flight) {
+        const t = Math.min(1, Math.max(0, ball.flight.t));
+        wx = THREE.MathUtils.lerp(ball.flight.startX, ball.flight.endX, t);
+        wz = THREE.MathUtils.lerp(ball.flight.startZ, ball.flight.endZ, t);
+        wy = ball.radius + Math.sin(t * Math.PI) * ball.flight.arcHeight;
+
+        const tailStartT = Math.max(0, t - 0.34);
+        if (t - tailStartT > 0.03) {
+          const pts: THREE.Vector3[] = [];
+          const segs = 7;
+          for (let s = 0; s <= segs; s++) {
+            const st = THREE.MathUtils.lerp(tailStartT, t, s / segs);
+            pts.push(
+              new THREE.Vector3(
+                THREE.MathUtils.lerp(ball.flight.startX, ball.flight.endX, st),
+                ball.radius + Math.sin(st * Math.PI) * ball.flight.arcHeight,
+                THREE.MathUtils.lerp(ball.flight.startZ, ball.flight.endZ, st)
+              )
+            );
+          }
+          const trailCurve = new THREE.CatmullRomCurve3(pts);
+          const trailGeo = new THREE.TubeGeometry(trailCurve, 10, ball.radius * 0.28, 7, false);
+          if (!vis.trailMesh) {
+            const trailHex =
+              ball.kind === 'bomb' ? '#ff6a2b' : PITS[ball.targetPit ?? 0].hex;
+            vis.trailMesh = new THREE.Mesh(
+              trailGeo,
+              new THREE.MeshBasicMaterial({
+                color: trailHex,
+                transparent: true,
+                opacity: 0.62,
+                depthWrite: false,
+              })
+            );
+            this.scene.add(vis.trailMesh);
+          } else {
+            vis.trailMesh.geometry.dispose();
+            vis.trailMesh.geometry = trailGeo;
+            vis.trailMesh.visible = true;
+          }
+        }
+      } else {
+        if (vis.trailMesh) {
+          vis.trailMesh.visible = false;
+        }
+        const pitCfg = PITS[ball.pitId];
+        wx = pitCfg.x + ball.lx;
+        wz = pitCfg.z + ball.lz;
+        wy = ball.radius + ball.y;
+      }
+
+      vis.group.position.set(wx, wy, wz);
+      vis.mesh.rotation.set(ball.rotX, 0, ball.rotZ);
+
+      // Keep aim ring/chevron glued to grabbed ball even when bumped by collisions
+      if (sim.grabbedBallId === ball.id && this.aimSelectRing.visible) {
+        this.setAimPreview(ball, this.aimFlickX, this.aimFlickZ);
+      }
+
+      const airH = Math.max(0, wy - ball.radius);
+      const heightBoost = 1 + Math.min(0.32, airH * 0.085);
+      const sq = THREE.MathUtils.clamp(ball.squash * 0.14, -0.035, 0.045);
+      const sy = ball.radius * heightBoost * (1 - sq);
+      const sxz = ball.radius * heightBoost * (1 + sq * 0.45);
+      vis.mesh.scale.set(sxz, sy, sxz);
+
+      const heightFactor = Math.max(0.35, 1 - airH * 0.09);
+      vis.shadow.position.set(wx + airH * 0.16, 0.03, wz + airH * 0.14);
+      vis.shadow.scale.setScalar(ball.radius * 0.96 * heightFactor);
+
+      if (ball.kind === 'bomb' && vis.bombRig && vis.fuseSpark && vis.bombShader && vis.fuseCurve && vis.fuseMesh) {
+        const burnRatio = Math.max(0.1, Math.min(1, ball.fuseRemaining / Math.max(0.1, ball.fuseMax)));
+        const urgency = 1 - burnRatio;
+        const flashRate = 9 + urgency * 28;
+        const glow = 0.5 + 0.5 * Math.sin(this.clockTime * flashRate);
+        vis.bombShader.uniforms.uHeat.value =
+          urgency * 0.95 * glow + (ball.fuseRemaining < 1.35 ? 0.5 : 0);
+
+        vis.mesh.rotation.set(ball.rotX, 0, ball.rotZ);
+        vis.bombRig.rotation.set(
+          Math.sin(ball.rotX * 0.5) * 0.14,
+          Math.sin(this.clockTime * 3.8) * 0.16,
+          Math.sin(ball.rotZ * 0.5) * 0.14
+        );
+
+        const tipPt = vis.fuseCurve.getPoint(burnRatio);
+        vis.fuseSpark.position.copy(tipPt);
+
+        // Assign a pooled PointLight to this bomb (zero scene graph light add/remove!)
+        if (bombLightIdx < this.bombLightPool.length) {
+          const bl = this.bombLightPool[bombLightIdx++];
+          vis.fuseSpark.getWorldPosition(this.projVec);
+          bl.position.copy(this.projVec);
+          bl.intensity = 1.5 + glow * 1.5;
+        }
+
+        const burnBucket = Math.round(burnRatio * 20);
+        if (burnBucket !== vis.lastBurnBucket) {
+          vis.lastBurnBucket = burnBucket;
+          const pts: THREE.Vector3[] = [];
+          const steps = 8;
+          for (let s = 0; s <= steps; s++) {
+            pts.push(vis.fuseCurve.getPoint((s / steps) * burnRatio));
+          }
+          const subCurve = new THREE.CatmullRomCurve3(pts);
+          vis.fuseMesh.geometry.dispose();
+          vis.fuseMesh.geometry = new THREE.TubeGeometry(subCurve, 10, 0.065, 10, false);
+        }
+
+        if (dt > 0) {
+          const flameSize = 0.62 + glow * 0.34 + Math.random() * 0.14;
+          vis.fuseSpark.scale.set(flameSize, flameSize, 1);
+          (vis.fuseSpark.material as THREE.SpriteMaterial).rotation = this.clockTime * 9;
+
+          if (this.particles.length < 180 && Math.random() < 0.72 + urgency * 0.25) {
+            vis.fuseSpark.getWorldPosition(this.projVec);
+            const sMat = this.sparkMaterials[Math.floor(Math.random() * this.sparkMaterials.length)];
+            const sp = new THREE.Mesh(this.particleGeo, sMat);
+            sp.scale.set(0.28, 0.28, 0.85);
+            sp.position.copy(this.projVec);
+            this.scene.add(sp);
+            const ang = Math.random() * Math.PI * 2;
+            const spd = 2.6 + Math.random() * 3.8;
+            this.particles.push({
+              mesh: sp,
+              sharedMat: true,
+              vx: Math.cos(ang) * spd,
+              vy: 3.0 + Math.random() * 3.0,
+              vz: Math.sin(ang) * spd,
+              life: 0,
+              maxLife: 0.2,
+              rotSpeed: 16,
+            });
+          }
+        }
+      }
+    }
+
+    for (const [id, vis] of this.ballVisuals.entries()) {
+      if (!activeIds.has(id)) {
+        this.scene.remove(vis.group);
+        this.scene.remove(vis.shadow);
+        if (vis.trailMesh) {
+          this.scene.remove(vis.trailMesh);
+          vis.trailMesh.geometry.dispose();
+          (vis.trailMesh.material as THREE.Material).dispose();
+        }
+        if (vis.bombRig) {
+          vis.bombRig.traverse((obj) => {
+            if (obj instanceof THREE.Mesh) {
+              obj.geometry.dispose();
+              if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
+              else obj.material.dispose();
+            } else if (obj instanceof THREE.Sprite) {
+              obj.material.dispose();
+            }
+          });
+        }
+        if (vis.bombShader) {
+          vis.bombShader.dispose();
+        }
+        this.ballVisuals.delete(id);
+      }
+    }
+
+    // 4. Particles (only step & shrink when dt > 0, frame-rate independent)
+    if (dt > 0) {
+      const shrink = Math.pow(0.08, dt);
+      for (let i = this.particles.length - 1; i >= 0; i--) {
+        const p = this.particles[i];
+        p.life += dt;
+        if (p.life >= p.maxLife) {
+          this.scene.remove(p.mesh);
+          if (!p.sharedMat) (p.mesh.material as THREE.Material).dispose();
+          this.particles.splice(i, 1);
+          continue;
+        }
+        p.vy -= 18 * dt;
+        p.mesh.position.x += p.vx * dt;
+        p.mesh.position.y = Math.max(0.08, p.mesh.position.y + p.vy * dt);
+        p.mesh.position.z += p.vz * dt;
+        p.mesh.rotation.x += p.rotSpeed * dt;
+        p.mesh.scale.multiplyScalar(shrink);
+      }
+
+      // 4b. Expanding trampoline floor ripples
+      for (let i = this.ripples.length - 1; i >= 0; i--) {
+        const rp = this.ripples[i];
+        rp.life += dt;
+        if (rp.life >= rp.maxLife) {
+          this.scene.remove(rp.mesh);
+          (rp.mesh.material as THREE.Material).dispose();
+          this.ripples.splice(i, 1);
+          continue;
+        }
+        const t = rp.life / rp.maxLife;
+        const ease = 1 - Math.pow(1 - t, 3);
+        rp.mesh.scale.setScalar(THREE.MathUtils.lerp(rp.startScale, rp.endScale, ease));
+        (rp.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - t) * rp.initialOpacity;
+      }
+
+      // 5. Camera shake
+      if (this.shakeAmount > 0.002) {
+        this.camera.position.set(
+          this.baseCamPos.x + (Math.random() - 0.5) * this.shakeAmount,
+          this.baseCamPos.y,
+          this.baseCamPos.z + (Math.random() - 0.5) * this.shakeAmount
+        );
+        this.shakeAmount *= Math.pow(0.0005, dt);
+      } else {
+        this.shakeAmount = 0;
+        this.camera.position.copy(this.baseCamPos);
+      }
+    }
+
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  private createBallVisual(ball: BallEntity): BallVisual {
+    const group = new THREE.Group();
+    let bombShader: THREE.ShaderMaterial | undefined;
+    let mat: THREE.Material;
+
+    if (ball.kind === 'bomb') {
+      bombShader = createGlossyBombMaterial(this.bombTexture);
+      mat = bombShader;
+    } else {
+      mat = this.plasticMaterials[ball.targetPit ?? 0];
+    }
+
+    const mesh = new THREE.Mesh(this.sphereGeo, mat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+
+    let bombRig: THREE.Group | undefined;
+    let fuseMesh: THREE.Mesh | undefined;
+    let fuseCurve: THREE.QuadraticBezierCurve3 | undefined;
+    let fuseSpark: THREE.Sprite | undefined;
+
+    if (ball.kind === 'bomb') {
+      bombRig = new THREE.Group();
+
+      const collarGroup = new THREE.Group();
+      collarGroup.position.set(ball.radius * 0.46, ball.radius * 0.56, -ball.radius * 0.42);
+      collarGroup.rotation.set(-0.5, 0, -0.72);
+
+      const cap = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.2, 0.28, 0.2, 24),
+        new THREE.MeshStandardMaterial({
+          color: 0xd91c24,
+          roughness: 0.24,
+          metalness: 0.22,
+        })
+      );
+      collarGroup.add(cap);
+
+      const rimMetal = new THREE.Mesh(
+        new THREE.TorusGeometry(0.22, 0.035, 10, 24),
+        new THREE.MeshStandardMaterial({
+          color: 0x3a4358,
+          roughness: 0.3,
+          metalness: 0.75,
+        })
+      );
+      rimMetal.rotation.x = Math.PI / 2;
+      rimMetal.position.y = -0.08;
+      collarGroup.add(rimMetal);
+
+      fuseCurve = new THREE.QuadraticBezierCurve3(
+        new THREE.Vector3(0, 0.08, 0),
+        new THREE.Vector3(0.14, 0.5, -0.05),
+        new THREE.Vector3(0.52, 0.56, -0.18)
+      );
+      fuseMesh = new THREE.Mesh(
+        new THREE.TubeGeometry(fuseCurve, 14, 0.065, 10, false),
+        new THREE.MeshStandardMaterial({
+          color: 0xd9b37c,
+          roughness: 0.85,
+        })
+      );
+      collarGroup.add(fuseMesh);
+
+      const spriteMat = new THREE.SpriteMaterial({
+        map: this.sparkTexture,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      fuseSpark = new THREE.Sprite(spriteMat);
+      fuseSpark.position.copy(fuseCurve.getPoint(1));
+      fuseSpark.scale.set(0.7, 0.7, 1);
+      collarGroup.add(fuseSpark);
+
+      bombRig.add(collarGroup);
+      group.add(bombRig);
+    }
+
+    const shadow = new THREE.Mesh(this.shadowGeo, this.shadowMat);
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.position.y = 0.03;
+
+    this.scene.add(group);
+    this.scene.add(shadow);
+
+    return {
+      group,
+      mesh,
+      shadow,
+      bombRig,
+      fuseMesh,
+      fuseCurve,
+      fuseSpark,
+      bombShader,
+      lastBurnBucket: 20,
+      kind: ball.kind,
+      targetPit: ball.targetPit,
+    };
+  }
+
+  public projectWorldToScreen(worldX: number, worldY: number, worldZ: number): { x: number; y: number } {
+    this.projVec.set(worldX, worldY, worldZ).project(this.camera);
+    return {
+      x: (this.projVec.x * 0.5 + 0.5) * this.viewportW,
+      y: (-this.projVec.y * 0.5 + 0.5) * this.viewportH,
+    };
+  }
+
+  private handleResize = (): void => {
+    const w = this.container.clientWidth || window.innerWidth;
+    const h = this.container.clientHeight || window.innerHeight;
+    this.viewportW = w;
+    this.viewportH = h;
+    const aspect = w / h;
+
+    // Tighter frustum so the 4 trampoline pits are BIG and fill the viewport
+    const halfH = aspect < 1.05 ? 9.6 / Math.max(0.55, aspect) : 9.15;
+    const halfW = halfH * aspect;
+
+    this.camera.left = -halfW;
+    this.camera.right = halfW;
+    this.camera.top = halfH;
+    this.camera.bottom = -halfH;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+  };
+
+  /** Anchor each Boinger mascot directly onto the outer rim edge of its own circle! */
+  public getPitScreenAnchor(pitId: PitId): { x: number; y: number } {
+    const p = PITS[pitId];
+    const side = p.x < 0 ? -1 : 1;
+    const vert = p.z < 0 ? -1 : 1;
+    // Outer 45° corner edge right on the trampoline rim
+    return this.projectWorldToScreen(
+      p.x + side * (PIT_RADIUS * 0.88 + 0.62),
+      0.4,
+      p.z + vert * (PIT_RADIUS * 0.56)
+    );
+  }
+
+  public getCenterHubScreenAnchor(): { x: number; y: number } {
+    return this.projectWorldToScreen(0, 0.4, 0);
+  }
+}

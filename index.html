@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Bish Bash Boom!</title>
+    <link rel="icon" type="image/png" href="./favicon.png" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Outfit:wght@600;700;800;900&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      html, body { background: #0c1b4a; color: #f3f7ff; margin: 0; overflow: hidden; }
+      .hidden { display: none !important; }
+    </style>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <div id="canvas-wrap"></div>
+
+      <!-- Minimal Top Arcade HUD (Active Match) -->
+      <header id="hud" class="hidden">
+        <div class="hud-left">
+          <div class="timer-pill" id="timer-ring">
+            <span class="timer-icon">⏱</span>
+            <span id="timer-text">60</span>
+          </div>
+          <button id="hud-home-btn" class="icon-btn" title="Back to Home" aria-label="Home">🏠</button>
+        </div>
+
+        <div class="hud-right">
+          <div class="streak-card" id="streak-card">
+            <span class="mult-badge" id="mult-badge">×1</span>
+            <div class="streak-meta">
+              <span class="streak-count" id="streak-count">0 STREAK</span>
+              <div class="streak-bar"><div class="streak-fill" id="streak-fill"></div></div>
+            </div>
+          </div>
+          <button id="hud-settings-btn" class="icon-btn settings-cog-btn" title="Audio Settings" aria-label="Audio Settings"><svg class="cog-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87a.48.48 0 0 0 .12.61l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg></button>
+        </div>
+      </header>
+
+      <!-- Per-Pit Floating Boinger Mascots & Scores -->
+      <div id="pit-hud-layer" class="hidden"></div>
+
+      <!-- Dedicated 60fps 2D Canvas AAA Mascot FX Layer -->
+      <canvas id="mascot-fx-canvas"></canvas>
+
+      <!-- Center Arena Circle Message Hub -->
+      <div id="center-hub-msg" class="center-hub-msg hidden">
+        <div class="hub-icon" id="hub-icon">🔒</div>
+        <div class="hub-text" id="hub-text">LOCKED</div>
+      </div>
+
+      <!-- Dramatic Center-Explosion Announcement (Start 3-2-1 & TIME'S UP!) -->
+      <div id="center-burst-layer">
+        <div id="center-burst" class="center-burst hidden"></div>
+      </div>
+
+      <!-- Contextual Spotlight Teach Overlay -->
+      <div id="teach-overlay" class="teach-overlay hidden">
+        <div class="teach-card" id="teach-card">
+          <div class="teach-title" id="teach-title">💣 HOT POTATO!</div>
+          <p class="teach-body" id="teach-body">Flick it out fast! You can't send it straight back.</p>
+          <div class="teach-cta">TAP ANYWHERE TO GO</div>
+        </div>
+      </div>
+
+      <!-- Floating Score Popups -->
+      <div id="popup-layer"></div>
+
+      <!-- BISH BASH BOOM! Comic-Arcade Home Hub -->
+      <div id="start-overlay" class="home-overlay">
+        <!-- Top Meta Bar: Rank Crest (Left) + Coins, Quests & Style (Right) -->
+        <div class="home-top-bar">
+          <div class="rank-pill" id="home-rank-pill">
+            <span class="rank-icon" id="rank-icon">🥉</span>
+            <div class="rank-meta">
+              <div class="rank-row">
+                <span class="rank-name" id="rank-name">BRONZE</span>
+                <span class="rank-trophies" id="rank-trophies">0 🏆</span>
+              </div>
+              <div class="rank-bar"><div class="rank-fill" id="rank-fill"></div></div>
+            </div>
+          </div>
+
+          <div class="home-meta-right">
+            <div class="coin-pill">🪙 <span id="home-coins">100</span></div>
+            <button id="btn-open-quests" class="meta-btn">
+              📋 QUESTS
+              <span id="quest-notif" class="notif-dot hidden">1</span>
+            </button>
+            <button id="btn-open-style" class="meta-btn style-btn">🎨 STYLE</button>
+            <button id="home-settings-btn" class="icon-btn settings-cog-btn" title="Audio Settings" aria-label="Audio Settings"><svg class="cog-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87a.48.48 0 0 0 .12.61l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg></button>
+          </div>
+        </div>
+
+        <div class="home-stage">
+          <img class="home-logo" src="./logo.png" alt="Bish Bash Boom!" />
+
+          <!-- Playable Brawler Picker -->
+          <div class="picker-label">PICK YOUR BRAWLER</div>
+          <div class="home-mascots" id="brawler-picker">
+            <button class="brawler-slot" data-pit="0">
+              <span class="you-tag">YOU</span>
+              <img src="./char-red-idle.png" alt="Red Brawler" />
+            </button>
+            <button class="brawler-slot" data-pit="1">
+              <span class="you-tag">YOU</span>
+              <img src="./char-yellow-idle.png" alt="Yellow Brawler" />
+            </button>
+            <button class="brawler-slot selected" data-pit="2">
+              <span class="you-tag">YOU</span>
+              <img src="./char-green-idle.png" alt="Green Brawler" />
+            </button>
+            <button class="brawler-slot" data-pit="3">
+              <span class="you-tag">YOU</span>
+              <img src="./char-blue-idle.png" alt="Blue Brawler" />
+            </button>
+          </div>
+
+          <!-- 3 Chunky Poki-Style Mode Buttons -->
+          <div class="mode-row">
+            <button id="btn-quick-brawl" class="mode-btn mode-solo">
+              <span class="mode-title">SOLO BRAWL</span>
+              <small>1P vs 3 Bots</small>
+            </button>
+            <button id="btn-multiplayer" class="mode-btn mode-multi">
+              <span class="mode-title">MULTIPLAYER</span>
+              <small>Lobby &amp; Invite</small>
+            </button>
+            <button id="btn-daily-challenge" class="mode-btn mode-daily">
+              <span class="mode-title">DAILY CHALLENGE</span>
+              <small id="daily-date-label">Same Balls • Today</small>
+            </button>
+          </div>
+
+          <div class="best-score-strip" id="best-score-strip"></div>
+        </div>
+      </div>
+
+      <!-- Multiplayer Quick-Match & Friend Invite Lobby -->
+      <div id="lobby-overlay" class="home-overlay hidden">
+        <div class="comic-panel lobby-panel">
+          <div class="panel-top">
+            <span class="panel-badge">🌐 ONLINE LOBBY</span>
+            <button id="btn-lobby-close" class="close-x" aria-label="Close">✕</button>
+          </div>
+          <h2 class="panel-heading" id="lobby-status">BATTLE STARTS IN 5...</h2>
+          <div class="room-code-bar">
+            <span>ROOM: <strong id="lobby-room-code">BOOM-4821</strong></span>
+            <button id="btn-copy-invite" class="invite-btn">🔗 COPY INVITE LINK</button>
+          </div>
+          <div class="lobby-seats" id="lobby-seats"></div>
+          <div class="lobby-actions">
+            <button id="btn-lobby-go" class="mode-btn mode-solo compact">
+              <span class="mode-title">START NOW!</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Quests & Style Unlocks Drawer -->
+      <div id="drawer-overlay" class="home-overlay hidden">
+        <div class="comic-panel drawer-panel">
+          <div class="panel-top">
+            <div class="drawer-tabs">
+              <button class="tab-btn active" data-tab="quests">📋 QUESTS</button>
+              <button class="tab-btn" data-tab="arenas">🏟️ ARENAS</button>
+              <button class="tab-btn" data-tab="balls">🎱 BALLS</button>
+            </div>
+            <div class="drawer-right-top">
+              <div class="coin-pill small">🪙 <span id="drawer-coins">100</span></div>
+              <button id="btn-drawer-close" class="close-x" aria-label="Close">✕</button>
+            </div>
+          </div>
+          <div class="drawer-body" id="drawer-body"></div>
+          <div class="drawer-footer">
+            <button id="btn-free-coins" class="free-coins-btn">📺 WATCH AD FOR +100 🪙</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Match-Quake Craft Audio Panel (Multicoloured Bar Meter + Slider + Switches) -->
+      <div id="settings-overlay" class="home-overlay hidden">
+        <div class="audio-panel">
+          <div class="mq-header">
+            <h2 class="mq-title">AUDIO</h2>
+            <div class="mq-subtitle">BISH BASH BOOM! SOUND &amp; MUSIC</div>
+          </div>
+
+          <div class="mq-section-bar">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>
+            <span>AUDIO CONTROLS</span>
+            <div class="mq-section-line"></div>
+          </div>
+
+          <div class="mq-list">
+            <div class="mq-card mq-row">
+              <div class="mq-left">
+                <div class="mq-icon-tile tile-music">
+                  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg>
+                </div>
+                <div class="mq-copy">
+                  <div class="mq-label">Music</div>
+                  <div class="mq-desc">Background soundtrack</div>
+                </div>
+              </div>
+              <button id="btn-toggle-music" class="mq-switch on" role="switch" aria-checked="true" aria-label="Toggle Music">
+                <span class="mq-knob"></span>
+              </button>
+            </div>
+
+            <div class="mq-card mq-vol-card">
+              <div class="mq-vol-top">
+                <div class="mq-left">
+                  <div class="mq-icon-tile tile-vol">
+                    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02z"/></svg>
+                  </div>
+                  <div class="mq-copy">
+                    <div class="mq-label">Music Volume</div>
+                    <div class="mq-desc">Soundtrack level</div>
+                  </div>
+                </div>
+                <strong id="music-vol-label" class="mq-vol-pct">75%</strong>
+              </div>
+
+              <div class="mq-meter-well">
+                <div class="mq-bars" id="music-bars">
+                  <button type="button" class="mq-bar-seg seg-1" data-vol="0.25" aria-label="25% volume"></button>
+                  <button type="button" class="mq-bar-seg seg-2" data-vol="0.5" aria-label="50% volume"></button>
+                  <button type="button" class="mq-bar-seg seg-3" data-vol="0.75" aria-label="75% volume"></button>
+                  <button type="button" class="mq-bar-seg seg-4" data-vol="1" aria-label="100% volume"></button>
+                </div>
+                <div class="mq-slider-wrap">
+                  <input id="music-vol-slider" class="mq-slider" type="range" min="0" max="100" step="1" value="75" aria-label="Music Volume" />
+                </div>
+              </div>
+            </div>
+
+            <div class="mq-card mq-row">
+              <div class="mq-left">
+                <div class="mq-icon-tile tile-sfx">
+                  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2L3 14h7l-1 8 10-12h-7l1-8z"/></svg>
+                </div>
+                <div class="mq-copy">
+                  <div class="mq-label">Sound Effects</div>
+                  <div class="mq-desc">Bounces, bombs &amp; feedback</div>
+                </div>
+              </div>
+              <button id="btn-toggle-sfx" class="mq-switch on" role="switch" aria-checked="true" aria-label="Toggle Sound Effects">
+                <span class="mq-knob"></span>
+              </button>
+            </div>
+
+            <div class="mq-card mq-row mq-tips-row">
+              <div class="mq-left">
+                <div class="mq-icon-tile tile-tips">
+                  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9 21c0 .55.45 1 1 1h4c.55 0 1-.45 1-1v-1H9v1zm3-19C8.14 2 5 5.14 5 9c0 2.38 1.19 4.47 3 5.74V17c0 .55.45 1 1 1h6c.55 0 1-.45 1-1v-2.26c1.81-1.27 3-3.36 3-5.74 0-3.86-3.14-7-7-7z"/></svg>
+                </div>
+                <div class="mq-copy">
+                  <div class="mq-label">In-Game Tips</div>
+                  <div class="mq-desc">Bomb &amp; lane spotlights</div>
+                </div>
+              </div>
+              <button id="btn-reset-tips" class="mq-replay-btn">REPLAY</button>
+            </div>
+          </div>
+
+          <button id="btn-settings-close" class="mq-done-btn">DONE</button>
+        </div>
+      </div>
+
+      <!-- Visual 4-Brawler Arcade Podium -->
+      <div id="results-overlay" class="home-overlay hidden">
+        <div class="podium-stage">
+          <div class="podium-headline" id="results-headline">🏆 CHAMPION!</div>
+          <div class="reward-ribbon" id="reward-ribbon"></div>
+
+          <div class="podium-pillars" id="podium-pillars"></div>
+
+          <div class="podium-actions">
+            <button id="btn-double-coins" class="mode-btn mode-daily compact">
+              <span class="mode-title">📺 2× COINS</span>
+            </button>
+            <button id="btn-play-again" class="mode-btn mode-solo compact">
+              <span class="mode-title">REMATCH!</span>
+            </button>
+            <button id="btn-results-home" class="mode-btn mode-multi compact">
+              <span class="mode-title">🏠 HOME</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

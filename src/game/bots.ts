@@ -13,12 +13,13 @@ export class BotController {
     this.cooldowns = { 0: 1.15, 1: 1.35, 2: 1.22, 3: 1.1 };
   }
 
-  public update(sim: BrawlSimulation, dt: number, difficulty = 0.25): void {
+  public update(sim: BrawlSimulation, dt: number, difficulty = 0.25, humanSeats?: Set<PitId>): void {
     if (!sim.isPlayable() || sim.awaitingFirstFlick) return;
     const diff = Math.max(0, Math.min(1, difficulty));
 
     for (const cfg of PITS) {
       if (cfg.id === sim.humanPitId) continue;
+      if (humanSeats && humanSeats.has(cfg.id)) continue;
       const pitId = cfg.id;
       const player = sim.players[pitId];
       if (player.stunTimer > 0) continue;

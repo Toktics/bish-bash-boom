@@ -12,6 +12,7 @@ import {
   PIT_RADIUS,
   REMAINING_BALL_PENALTY,
 } from './constants';
+import { packBall, unpackBall, type NetSnapshot } from './net';
 import { SeededRNG } from './rng';
 import type {
   BallEntity,
@@ -409,9 +410,17 @@ export class BrawlSimulation {
     if (isDiag && !this.diagonalsOpen) return false;
 
     const ball = this.balls.find(
-      (b) => b.id === ballId && b.pitId === fromPit && b.state === 'in_pit'
+      (b) =>
+        b.id === ballId &&
+        b.pitId === fromPit &&
+        (b.state === 'in_pit' || (b.state === 'dropping' && b.y <= 2.4))
     );
     if (!ball) return false;
+    if (ball.state === 'dropping') {
+      ball.state = 'in_pit';
+      ball.y = ball.radius;
+      ball.vy = 0;
+    }
 
     if (ball.kind === 'bomb') {
       // Enforce 1.25s no-immediate-return rule so bombs circulate instead of instant ping-pong!
@@ -939,6 +948,7 @@ export class BrawlSimulation {
         remainingBalls,
         ballPenalty,
         finalScore,
+        correctDeliveries: p.correctDeliveries,
         maxStreak: p.maxStreak,
         bombEscapes: p.bombEscapes,
         cleanSweeps: p.cleanSweeps,
@@ -952,5 +962,58 @@ export class BrawlSimulation {
     });
 
     this.events.push({ type: 'match_end', rankings });
+  }
+
+  /** Host: pack compact 20 Hz state snapshot for @poki/netlib unreliable broadcast */
+  public buildNetworkSnapshot(): NetSnapshot {
+    return {
+      t: 'snap',
+      phase: this.phase,
+      time: Math.round(this.elapsed * 100) / 100,
+      diag: this.diagonalsOpen,
+      players: this.players.map((p) => [
+        p.score,
+        p.streak,
+        p.multiplier,
+        Math.round(p.stunTimer * 100) / 100,
+        Math.round(p.rimRecoil * 100) / 100,
+      ]),
+      balls: this.balls.map(packBall),
+    };
+  }
+
+  /** Remote Client: apply authoritative snapshot from Host while preserving local humanPitId */
+  public applyNetworkSnapshot(snap: NetSnapshot): void {
+    this.phase = snap.phase;
+    this.elapsed = snap.time;
+    this.diagonalsOpen = snap.diag;
+    for (let i = 0; i < 4; i++) {
+      const p = this.players[i];
+      const sp = snap.players[i];
+      if (!p || !sp) continue;
+      p.score = sp[0];
+      p.streak = sp[1];
+      p.multiplier = sp[2];
+      p.stunTimer = sp[3];
+      p.rimRecoil = sp[4];
+    }
+    this.balls = snap.balls.map(unpackBall);
+  }
+
+  /** Remote Client: smoothly interpolate flying ball arcs between 20 Hz host snapshots */
+  public stepClientVisuals(dt: number): void {
+    const clampedDt = Math.min(dt, 0.05);
+    for (const p of this.players) {
+      if (p.rimFlash > 0) p.rimFlash = Math.max(0, p.rimFlash - clampedDt * 2.2);
+      if (p.rimRecoil > 0) p.rimRecoil = Math.max(0, p.rimRecoil - clampedDt * 3.6);
+    }
+    for (const b of this.balls) {
+      if (b.state === 'flying' && b.flight) {
+        b.flight.t = Math.min(1, b.flight.t + clampedDt / b.flight.duration);
+      }
+      if (Math.abs(b.squash) > 0.005) {
+        b.squash *= Math.pow(0.06, clampedDt);
+      }
+    }
   }
 }

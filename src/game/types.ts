@@ -156,6 +156,7 @@ export interface PlayerRanking {
   remainingBalls: number;
   ballPenalty: number;
   finalScore: number;
+  correctDeliveries: number;
   maxStreak: number;
   bombEscapes: number;
   cleanSweeps: number;

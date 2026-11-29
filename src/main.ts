@@ -21,6 +21,7 @@ import {
   MetaManager,
   type RoundRewardSummary,
 } from './game/meta';
+import { MultiplayerClient, type LobbyState } from './game/net';
 import { getTodayDateString, hashStringToSeed } from './game/rng';
 import { sdk } from './game/sdk';
 import { BrawlSimulation } from './game/simulation';
@@ -59,6 +60,7 @@ class BishBashBoomApp {
   private teachOverlayEl = document.getElementById('teach-overlay')!;
   private startOverlay = document.getElementById('start-overlay')!;
   private metaTopBarEl = document.getElementById('meta-top-bar')!;
+  private multiOverlay = document.getElementById('multi-overlay')!;
   private drawerOverlay = document.getElementById('drawer-overlay')!;
   private settingsOverlay = document.getElementById('settings-overlay')!;
   private resultsOverlay = document.getElementById('results-overlay')!;
@@ -67,6 +69,10 @@ class BishBashBoomApp {
   private firstFlickHand = document.getElementById('first-flick-hand')!;
   private matchesCompleted = 0;
   private hasEnteredMatch = false;
+  private net!: MultiplayerClient;
+  private isOnlineHost = false;
+  private isOnlineClient = false;
+  private lastNetSnapAt = 0;
 
   private pitBadgeEls: HTMLElement[] = [];
   private pitMoodOverrides: { mood: MascotMood; until: number }[] = [
@@ -110,7 +116,55 @@ class BishBashBoomApp {
 
     const initialConfig = this.makeMatchConfig('solo');
     this.sim = new BrawlSimulation(initialConfig);
-    this.input = new BrawlInput(this.arena.renderer.domElement, this.arena, this.sim);
+    this.net = new MultiplayerClient({
+      onLobbyChange: (st) => this.renderMultiLobby(st),
+      onMatchStart: (seed, twistIndex, mySeat, _seats, isHost) => {
+        this.isOnlineHost = isHost;
+        this.isOnlineClient = !isHost;
+        this.multiOverlay.classList.add('hidden');
+        const twist = ROUND_TWISTS[twistIndex % ROUND_TWISTS.length] ?? ROUND_TWISTS[1];
+        this.startNewMatch(
+          {
+            seed,
+            isDaily: false,
+            humanPitId: mySeat,
+            mode: 'multiplayer',
+            twist,
+          },
+          true
+        );
+      },
+      onClientLaunch: (seat, ballId, toPit) => {
+        if (this.isOnlineHost) {
+          this.sim.launchBall(ballId, seat, toPit);
+        }
+      },
+      onSnapshot: (snap) => {
+        if (this.isOnlineClient) {
+          this.sim.applyNetworkSnapshot(snap);
+        }
+      },
+      onEvents: (events) => {
+        if (this.isOnlineClient) {
+          this.handleEvents(events);
+        }
+      },
+      onHostDisconnected: () => {
+        this.isOnlineHost = false;
+        this.isOnlineClient = false;
+        // Never yank a Remote Client off the Podium if the match already finished!
+        if (!this.resultsOverlay.classList.contains('hidden')) return;
+        this.returnToHome();
+        this.fireCenterBurst('HOST LEFT', '#ff4759', { durationMs: 1200 });
+      },
+    });
+    this.input = new BrawlInput(this.arena.renderer.domElement, this.arena, this.sim, (ballId, fromPit, toPit) => {
+      if (this.isOnlineClient) {
+        this.net.sendLaunchToHost(ballId, toPit);
+        return true;
+      }
+      return this.sim.launchBall(ballId, fromPit, toPit);
+    });
     this.mascotFx = new MascotFXCanvas(
       document.getElementById('mascot-fx-canvas') as HTMLCanvasElement
     );
@@ -283,6 +337,11 @@ class BishBashBoomApp {
       sdk.gameLoadingFinished();
       window.setTimeout(() => {
         loader.classList.add('clearing');
+        // Defer ?room=CODE auto-join until AFTER Poki sdk.init() & gameLoadingFinished()!
+        const inviteRoom = sdk.getRoomParam();
+        if (inviteRoom) {
+          this.openMultiLobby(inviteRoom);
+        }
       }, 110);
     };
 
@@ -549,12 +608,67 @@ class BishBashBoomApp {
 
     document.getElementById('btn-quick-brawl')!.addEventListener('click', () => {
       this.sfx.unlock();
+      this.isOnlineHost = false;
+      this.isOnlineClient = false;
+      this.net.disconnect();
       this.startNewMatch(this.makeMatchConfig('solo'));
     });
 
     document.getElementById('btn-multiplayer')!.addEventListener('click', () => {
       this.sfx.unlock();
-      this.startNewMatch(this.makeMatchConfig('multiplayer'));
+      this.openMultiLobby();
+    });
+
+    document.getElementById('btn-multi-close')!.addEventListener('click', () => {
+      this.sfx.unlock();
+      this.net.disconnect();
+      this.isOnlineHost = false;
+      this.isOnlineClient = false;
+      this.multiOverlay.classList.add('hidden');
+    });
+
+    document.getElementById('btn-copy-invite')!.addEventListener('click', async () => {
+      const code = this.net.state.roomCode;
+      if (!code) return;
+      const btn = document.getElementById('btn-copy-invite')!;
+      const url = await sdk.createInviteUrl(code.toLowerCase());
+      try {
+        await navigator.clipboard.writeText(url);
+        btn.textContent = 'COPIED!';
+      } catch {
+        btn.textContent = `CODE: ${code}`;
+      }
+      this.sfx.playCoinChime();
+      window.setTimeout(() => {
+        btn.textContent = 'COPY INVITE';
+      }, 1800);
+    });
+
+    const joinByCode = () => {
+      const input = document.getElementById('multi-join-input') as HTMLInputElement;
+      const code = input.value.trim();
+      if (!code) return;
+      this.sfx.unlock();
+      input.value = '';
+      this.net.connectAndMatchmake(code);
+    };
+    document.getElementById('btn-join-code')!.addEventListener('click', joinByCode);
+    document.getElementById('multi-join-input')!.addEventListener('keydown', (e) => {
+      if (e.code === 'Enter') joinByCode();
+    });
+
+    document.getElementById('btn-multi-start')!.addEventListener('click', () => {
+      this.sfx.unlock();
+      if (this.net.state.status === 'lobby' && this.net.isHost) {
+        this.net.hostStartMatch();
+      } else {
+        // Offline / signaling error fallback: launch local 4P Twist Brawl vs bots immediately!
+        this.net.disconnect();
+        this.isOnlineHost = false;
+        this.isOnlineClient = false;
+        this.multiOverlay.classList.add('hidden');
+        this.startNewMatch(this.makeMatchConfig('multiplayer'), true);
+      }
     });
 
     document.getElementById('btn-play-again')!.addEventListener('click', async () => {
@@ -572,7 +686,15 @@ class BishBashBoomApp {
             this.sfx.setAdPaused(false);
           }
         }
-        this.startNewMatch(this.makeMatchConfig(this.activeMode));
+        if (this.activeMode === 'multiplayer') {
+          this.net.disconnect();
+          this.isOnlineHost = false;
+          this.isOnlineClient = false;
+          this.resultsOverlay.classList.add('hidden');
+          this.openMultiLobby();
+        } else {
+          this.startNewMatch(this.makeMatchConfig(this.activeMode));
+        }
       } finally {
         btn.disabled = false;
       }
@@ -636,14 +758,18 @@ class BishBashBoomApp {
     const openSettings = () => {
       this.sfx.unlock();
       const inActiveMatch = this.sim.phase !== 'idle' && this.sim.phase !== 'finished';
+      const isOnline = this.isOnlineHost || this.isOnlineClient;
       if (inActiveMatch) {
-        if (!this.pausedForSettings && !this.pausedForTeach) {
-          this.pauseStartedAt = performance.now();
-        }
-        this.pausedForSettings = true;
         this.input.clearGrab();
         this.input.hideCustomCursor();
-        sdk.gameplayStop();
+        // Never freeze an online multiplayer match when adjusting audio settings!
+        if (!isOnline) {
+          if (!this.pausedForSettings && !this.pausedForTeach) {
+            this.pauseStartedAt = performance.now();
+          }
+          this.pausedForSettings = true;
+          sdk.gameplayStop();
+        }
       }
       document.getElementById('btn-settings-menu')!.classList.toggle('hidden', !inActiveMatch);
       this.refreshSettingsUI();
@@ -1011,9 +1137,59 @@ class BishBashBoomApp {
     this.arena.clearEffects();
   }
 
+  private openMultiLobby(joinCode?: string): void {
+    this.multiOverlay.classList.remove('hidden');
+    this.net.connectAndMatchmake(joinCode);
+  }
+
+  private renderMultiLobby(st: LobbyState): void {
+    const statusEl = document.getElementById('multi-status')!;
+    const codeEl = document.getElementById('multi-room-code')!;
+    const codeBar = document.getElementById('multi-code-bar')!;
+    const startBtn = document.getElementById('btn-multi-start') as HTMLButtonElement;
+
+    if (st.status === 'connecting') {
+      statusEl.textContent = 'CONNECTING TO POKI ROOM...';
+      codeEl.textContent = st.roomCode || '----';
+      codeBar.classList.remove('hidden');
+      startBtn.classList.add('hidden');
+    } else if (st.status === 'lobby') {
+      const humanCount = st.seats.filter((s) => s !== null).length;
+      statusEl.textContent = st.isHost
+        ? `${humanCount}/4 PLAYERS · AUTO-START IN ${st.countdown}s`
+        : `${humanCount}/4 PLAYERS · WAITING FOR HOST (${st.countdown}s)`;
+      codeEl.textContent = st.roomCode || '----';
+      codeBar.classList.remove('hidden');
+      startBtn.classList.toggle('hidden', !st.isHost);
+      startBtn.querySelector('.mode-title')!.textContent = 'START NOW';
+    } else if (st.status === 'error') {
+      statusEl.textContent = st.errorMsg ? `${st.errorMsg.toUpperCase()} — PLAY VS BOTS` : 'OFFLINE — PLAY VS BOTS';
+      codeBar.classList.add('hidden');
+      startBtn.classList.remove('hidden');
+      startBtn.querySelector('.mode-title')!.textContent = 'PLAY VS BOTS';
+    }
+
+    document.querySelectorAll<HTMLElement>('#multi-seats-grid .multi-seat').forEach((el) => {
+      const idx = Number(el.dataset.seat);
+      const peerId = st.seats[idx];
+      const isYou = peerId !== null && peerId === st.myPeerId;
+      const isHuman = peerId !== null && !isYou;
+      el.classList.toggle('is-you', isYou);
+      el.classList.toggle('is-human', isHuman);
+      const tag = el.querySelector('.seat-tag');
+      if (tag) {
+        tag.textContent = isYou ? 'YOU' : isHuman ? 'PLAYER' : 'BOT';
+      }
+    });
+  }
+
   private returnToHome(): void {
     sdk.gameplayStop();
+    this.net.disconnect();
+    this.isOnlineHost = false;
+    this.isOnlineClient = false;
     this.clearTransientUI();
+    this.multiOverlay.classList.add('hidden');
     this.drawerOverlay.classList.add('hidden');
     this.settingsOverlay.classList.add('hidden');
     this.resultsOverlay.classList.add('hidden');
@@ -1059,10 +1235,11 @@ class BishBashBoomApp {
     return { seed, isDaily: false, humanPitId, mode, twist };
   }
 
-  private startNewMatch(config: MatchConfig): void {
+  private startNewMatch(config: MatchConfig, skipFirstFlick = false): void {
     this.hasEnteredMatch = true;
     this.activeMode = config.mode;
     this.startOverlay.classList.add('hidden');
+    this.multiOverlay.classList.add('hidden');
     this.drawerOverlay.classList.add('hidden');
     this.resultsOverlay.classList.add('hidden');
     this.metaTopBarEl.classList.add('hidden');
@@ -1100,7 +1277,7 @@ class BishBashBoomApp {
 
     this.input.clearGrab();
     this.bots.reset();
-    this.sim.startMatch(config, !this.seenFirstFlick);
+    this.sim.startMatch(config, !skipFirstFlick && !this.seenFirstFlick);
     this.sfx.setBgmMode('play');
     sdk.gameplayStart();
   }
@@ -1444,8 +1621,19 @@ class BishBashBoomApp {
     this.mascotFx.clear();
     this.centerHubEl.classList.add('hidden');
 
-    const humanRank = rankings.find((r) => r.isHuman)!;
-    const humanState = this.sim.players[this.sim.humanPitId];
+    // Recompute local isHuman & display name so Remote Clients ALWAYS see their own rank, coins & YOU badge!
+    const localHumanPit = this.sim.humanPitId;
+    const localRankings = rankings.map((r) => {
+      const isMe = r.pitId === localHumanPit;
+      const cfg = PITS[r.pitId];
+      return {
+        ...r,
+        isHuman: isMe,
+        name: isMe ? 'YOU' : cfg.name === 'YOU' ? 'PLAYER' : cfg.name,
+      };
+    });
+
+    const humanRank = localRankings.find((r) => r.isHuman) ?? localRankings[0];
     const headline = document.getElementById('results-headline')!;
     const pillarsEl = document.getElementById('podium-pillars')!;
 
@@ -1465,10 +1653,10 @@ class BishBashBoomApp {
     this.lastRewardSummary = this.meta.recordMatchResult({
       rank: humanRank.rank,
       finalScore: humanRank.finalScore,
-      matches: humanState.correctDeliveries,
-      bombEscapes: humanState.bombEscapes,
-      maxStreak: humanState.maxStreak,
-      cleanSweeps: humanState.cleanSweeps,
+      matches: humanRank.correctDeliveries ?? 0,
+      bombEscapes: humanRank.bombEscapes ?? 0,
+      maxStreak: humanRank.maxStreak ?? 0,
+      cleanSweeps: humanRank.cleanSweeps ?? 0,
     });
 
     if (this.sim.config.isDaily && this.sim.config.dailyDateStr) {
@@ -1486,7 +1674,7 @@ class BishBashBoomApp {
     this.renderRewardRibbon();
     this.refreshHomeMetaUI();
 
-    const visualOrder = [rankings[1], rankings[0], rankings[2], rankings[3]].filter(Boolean);
+    const visualOrder = [localRankings[1], localRankings[0], localRankings[2], localRankings[3]].filter(Boolean);
     const rankLabels = ['1ST', '2ND', '3RD', '4TH'];
 
     pillarsEl.innerHTML = visualOrder
@@ -1648,10 +1836,26 @@ class BishBashBoomApp {
 
     const isPaused = this.pausedForTeach || this.pausedForSettings;
     if (!isPaused) {
-      this.sim.step(dt);
-      const diff = Math.min(1, this.meta.profile.trophies / 1200);
-      this.bots.update(this.sim, dt, diff);
-      this.handleEvents(this.sim.drainEvents());
+      if (this.isOnlineClient) {
+        // Remote client: smoothly interpolate flights between 20 Hz host snapshots & drain local UI popups (e.g. NO RETURN!)
+        this.sim.stepClientVisuals(dt);
+        const localEvents = this.sim.drainEvents();
+        if (localEvents.length > 0) this.handleEvents(localEvents);
+      } else {
+        this.sim.step(dt);
+        const diff = Math.min(1, this.meta.profile.trophies / 1200);
+        const humanSeats = this.isOnlineHost ? this.net.getHumanSeatSet() : undefined;
+        this.bots.update(this.sim, dt, diff, humanSeats);
+        const events = this.sim.drainEvents();
+        this.handleEvents(events);
+        if (this.isOnlineHost) {
+          this.net.broadcastEvents(events);
+          if (this.sim.phase !== 'finished' && this.sim.phase !== 'idle' && now - this.lastNetSnapAt >= 50) {
+            this.lastNetSnapAt = now;
+            this.net.broadcastSnapshot(this.sim.buildNetworkSnapshot());
+          }
+        }
+      }
       this.input.validateGrab();
       this.checkFirstBombInHumanPit();
       this.updateOnboardingCue();

@@ -28,7 +28,8 @@ export class BrawlInput {
   constructor(
     private domElement: HTMLElement,
     private arena: ArenaScene,
-    private sim: BrawlSimulation
+    private sim: BrawlSimulation,
+    private onLaunchRequest?: (ballId: number, fromPit: PitId, toPit: PitId) => boolean
   ) {
     domElement.addEventListener('pointerdown', this.onPointerDown);
     domElement.addEventListener('pointerleave', this.onPointerLeave);
@@ -39,6 +40,13 @@ export class BrawlInput {
     window.addEventListener('pointerup', this.onPointerUp);
     window.addEventListener('pointercancel', this.onPointerUp);
     window.addEventListener('keydown', this.onKeyDown);
+  }
+
+  private requestLaunch(ballId: number, fromPit: PitId, toPit: PitId): boolean {
+    if (this.onLaunchRequest) {
+      return this.onLaunchRequest(ballId, fromPit, toPit);
+    }
+    return this.sim.launchBall(ballId, fromPit, toPit);
   }
 
   /**
@@ -95,7 +103,7 @@ export class BrawlInput {
 
     const target = this.resolveTarget(ball, dx, dz, 0.5);
     if (target !== null) {
-      this.sim.launchBall(ball.id, humanId, target);
+      this.requestLaunch(ball.id, humanId, target);
     }
   };
 
@@ -271,7 +279,7 @@ export class BrawlInput {
     }
 
     const ball = this.sim.balls.find(
-      (b) => b.id === this.grabbedBallId && b.pitId === humanId && b.state === 'in_pit'
+      (b) => b.id === this.grabbedBallId && this.isBallGrabbable(b, humanId)
     );
     if (!ball) {
       this.clearGrab();
@@ -303,7 +311,7 @@ export class BrawlInput {
     const instantDist = this.activePointerType === 'touch' ? 0.55 : 0.52;
     const instantTarget = this.resolveTarget(ball, dx, dz, instantDist);
     if (instantTarget !== null) {
-      if (this.sim.launchBall(ball.id, humanId, instantTarget)) {
+      if (this.requestLaunch(ball.id, humanId, instantTarget)) {
         this.clearGrab();
         return;
       }
@@ -317,7 +325,7 @@ export class BrawlInput {
     if (this.grabbedBallId === null || e.pointerId !== this.activePointerId) return;
     const humanId = this.sim.humanPitId;
     const ball = this.sim.balls.find(
-      (b) => b.id === this.grabbedBallId && b.pitId === humanId && b.state === 'in_pit'
+      (b) => b.id === this.grabbedBallId && this.isBallGrabbable(b, humanId)
     );
 
     // Evaluate final release point too (ultra-fast iOS Safari thumb flicks can jump straight to pointerup!)
@@ -332,7 +340,7 @@ export class BrawlInput {
     }
 
     if (releaseTarget !== null) {
-      this.sim.launchBall(this.grabbedBallId, humanId, releaseTarget);
+      this.requestLaunch(this.grabbedBallId, humanId, releaseTarget);
     } else if (ball && ball.kind === 'bomb') {
       if (this.blockedBombTarget !== null) {
         const hCfg = PITS[humanId];
@@ -352,7 +360,7 @@ export class BrawlInput {
         }
         if (validTargets.length > 0) {
           validTargets.sort((a, b) => this.sim.players[b].score - this.sim.players[a].score);
-          this.sim.launchBall(ball.id, humanId, validTargets[0]);
+          this.requestLaunch(ball.id, humanId, validTargets[0]);
         }
       }
     }
@@ -373,7 +381,7 @@ export class BrawlInput {
       return;
     }
     const ball = this.sim.balls.find(
-      (b) => b.id === this.grabbedBallId && b.pitId === humanId && b.state === 'in_pit'
+      (b) => b.id === this.grabbedBallId && this.isBallGrabbable(b, humanId)
     );
     if (!ball) {
       this.clearGrab();

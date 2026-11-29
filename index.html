@@ -283,6 +283,41 @@
         </div>
       </div>
 
+      <!-- Unified Comic-Ink 4P Online Multiplayer Room (@poki/netlib) -->
+      <div id="multi-overlay" class="home-overlay hidden">
+        <div class="comic-panel multi-panel">
+          <button id="btn-multi-close" class="close-x settings-x" aria-label="Leave Room">✕</button>
+          <div class="mq-header">
+            <h2 class="mq-title">MULTI PLAY</h2>
+            <div id="multi-status" class="mq-subtitle">CONNECTING TO POKI ROOM...</div>
+          </div>
+
+          <div class="multi-code-bar" id="multi-code-bar">
+            <div class="multi-code-pill">
+              <span class="multi-code-lbl">ROOM</span>
+              <strong id="multi-room-code">----</strong>
+            </div>
+            <button id="btn-copy-invite" class="multi-small-btn">COPY INVITE</button>
+          </div>
+
+          <div class="multi-seats-grid" id="multi-seats-grid">
+            <div class="multi-seat" data-seat="0"><img src="./char-red-idle.webp?v=3" alt="Red" /><span class="seat-tag">BOT</span></div>
+            <div class="multi-seat" data-seat="1"><img src="./char-yellow-idle.webp?v=3" alt="Yellow" /><span class="seat-tag">BOT</span></div>
+            <div class="multi-seat" data-seat="2"><img src="./char-green-idle.webp?v=3" alt="Green" /><span class="seat-tag">YOU</span></div>
+            <div class="multi-seat" data-seat="3"><img src="./char-blue-idle.webp?v=3" alt="Blue" /><span class="seat-tag">BOT</span></div>
+          </div>
+
+          <div class="multi-join-row">
+            <input id="multi-join-input" class="multi-code-input" type="text" maxlength="6" placeholder="ROOM CODE" aria-label="Enter room code" />
+            <button id="btn-join-code" class="multi-small-btn alt">JOIN</button>
+          </div>
+
+          <button id="btn-multi-start" class="mode-btn mode-solo compact multi-start-btn">
+            <span class="mode-title">START NOW</span>
+          </button>
+        </div>
+      </div>
+
       <!-- Quests & Style Unlocks Drawer (Unified Comic-Ink Design) -->
       <div id="drawer-overlay" class="home-overlay hidden">
         <div class="comic-panel drawer-panel">

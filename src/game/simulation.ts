@@ -54,6 +54,7 @@ export class BrawlSimulation {
   private waveIndex = 0;
   private introStepIndex = 0;
   private timesUpTimer = 0;
+  public awaitingFirstFlick = false;
 
   constructor(config: MatchConfig) {
     this.config = config;
@@ -84,13 +85,14 @@ export class BrawlSimulation {
     }));
   }
 
-  public startMatch(config: MatchConfig): void {
+  public startMatch(config: MatchConfig, requireFirstFlick = false): void {
     this.config = config;
     this.humanPitId = config.humanPitId;
     this.rng = new SeededRNG(config.seed);
     this.balls = [];
     this.events = [];
     this.grabbedBallId = null;
+    this.awaitingFirstFlick = requireFirstFlick;
     this.nextBallId = 1;
     this.elapsed = 0;
     this.introTimer = 0;
@@ -107,6 +109,14 @@ export class BrawlSimulation {
     this.introStepIndex = 0;
     this.timesUpTimer = 0;
     this.resetPlayers();
+
+    if (requireFirstFlick) {
+      // Blumgi-Splash style interactive frame-1 tutorial: drop 1 single matching ball in your pit!
+      const targetPit = ADJACENT_PITS[this.humanPitId][0];
+      this.spawnBallInPit(this.humanPitId, 'normal', targetPit, 4.5);
+      this.phase = 'warmup';
+      return;
+    }
 
     this.phase = 'intro_boingers';
     this.events.push({ type: 'intro_step', step: 'boingers' });
@@ -175,6 +185,11 @@ export class BrawlSimulation {
       return;
     }
 
+    if (this.awaitingFirstFlick) {
+      this.stepBallPhysics(clampedDt);
+      return;
+    }
+
     this.elapsed += clampedDt;
     if (this.elapsed >= MATCH_DURATION) {
       this.elapsed = MATCH_DURATION;
@@ -195,35 +210,25 @@ export class BrawlSimulation {
   private stepIntro(dt: number): void {
     this.introTimer += dt;
 
-    if (this.introStepIndex === 0 && this.introTimer >= 0.78) {
-      this.introStepIndex = 1;
-      this.phase = 'intro_balls';
-      this.events.push({ type: 'intro_step', step: 'balls' });
-    }
-
-    if (this.introStepIndex >= 1 && this.initialDropsRemaining > 0) {
+    // Drop initial 5 balls smoothly right from frame 0 while "BISH! -> BASH! -> BOOM!" counts in (~1.75s total!)
+    if (this.initialDropsRemaining > 0) {
       this.initialDropInterval -= dt;
       if (this.initialDropInterval <= 0) {
         this.spawnSymmetricWave('normal');
         this.initialDropsRemaining--;
-        this.initialDropInterval = 0.13;
+        this.initialDropInterval = 0.16;
       }
     }
 
-    if (this.introStepIndex === 1 && this.introTimer >= 1.55) {
+    if (this.introStepIndex === 0 && this.introTimer >= 0.55) {
+      this.introStepIndex = 1;
+      this.phase = 'intro_balls';
+      this.events.push({ type: 'intro_step', step: 'balls' });
+    } else if (this.introStepIndex === 1 && this.introTimer >= 1.15) {
       this.introStepIndex = 2;
-      this.events.push({ type: 'intro_step', step: 'count_3' });
-    } else if (this.introStepIndex === 2 && this.introTimer >= 2.15) {
-      this.introStepIndex = 3;
-      this.events.push({ type: 'intro_step', step: 'count_2' });
-    } else if (this.introStepIndex === 3 && this.introTimer >= 2.75) {
-      this.introStepIndex = 4;
-      this.events.push({ type: 'intro_step', step: 'count_1' });
-    } else if (this.introStepIndex === 4 && this.introTimer >= 3.35) {
-      this.introStepIndex = 5;
       this.phase = 'intro_brawl';
       this.events.push({ type: 'intro_step', step: 'brawl' });
-    } else if (this.introStepIndex === 5 && this.introTimer >= 3.85) {
+    } else if (this.introStepIndex === 2 && this.introTimer >= 1.72) {
       this.setPhase('warmup', 'WARM-UP', false);
     }
   }
@@ -292,28 +297,35 @@ export class BrawlSimulation {
     this.dropTimer -= dt;
     if (this.dropTimer <= 0) {
       this.dropTimer = interval;
-      this.spawnSymmetricWave('normal');
+      const isGoldRush = this.config.twist.id === 'gold_rush';
+      const goldChance = isGoldRush ? 0.24 : 0.10;
+      const shouldSpawnGold = this.elapsed >= 10 && this.rng.next() < goldChance;
+      this.spawnSymmetricWave(shouldSpawnGold ? 'golden' : 'normal');
     }
 
-    // Pure core mode: ONLY normal coloured balls + hot-potato Bombs (no Golden/Giant clutter)
     if (this.elapsed >= 12) {
       this.bombCooldown -= dt;
       if (this.bombCooldown <= 0) {
-        this.bombCooldown = this.phase === 'frenzy' ? 8.5 : 11.5;
+        const isBlitz = this.config.twist.id === 'bomb_blitz';
+        this.bombCooldown =
+          this.phase === 'frenzy'
+            ? isBlitz ? 6.5 : 8.5
+            : isBlitz ? 8.5 : 11.5;
         this.spawnBombFair();
       }
     }
   }
 
   private spawnSymmetricWave(kind: BallKind): void {
+    // Only spawn diagonal-target balls once Free-For-All is imminent/open so new players
+    // NEVER suffer confusing locked-diagonal balls during the opening 22 seconds!
+    const allowDiagonal = this.diagonalsOpen || this.elapsed >= 22;
     const relSlot =
-      this.waveIndex % 3 === 2
+      allowDiagonal && (this.waveIndex % 3 === 2 || this.rng.next() < 0.34)
         ? 2
-        : this.rng.next() < 0.34
-          ? 2
-          : this.rng.next() < 0.5
-            ? 0
-            : 1;
+        : this.rng.next() < 0.5
+          ? 0
+          : 1;
     this.waveIndex++;
 
     for (let i = 0; i < 4; i++) {
@@ -464,7 +476,7 @@ export class BrawlSimulation {
     const remainingInPit = this.balls.filter(
       (b) => b.pitId === fromPit && b.state !== 'flying'
     ).length;
-    if (remainingInPit === 0) {
+    if (remainingInPit === 0 && !this.awaitingFirstFlick) {
       player.cleanSweeps++;
       player.streak += 2;
       player.maxStreak = Math.max(player.maxStreak, player.streak);
@@ -488,6 +500,17 @@ export class BrawlSimulation {
         colour: '#7cffb2',
         big: true,
       });
+    }
+
+    // If we were in the interactive frame-1 first-flick hold, release the full match now!
+    if (this.awaitingFirstFlick && fromPit === this.humanPitId) {
+      this.awaitingFirstFlick = false;
+      this.phase = 'intro_boingers';
+      this.introTimer = 0;
+      this.introStepIndex = 0;
+      this.initialDropsRemaining = INITIAL_DROP_COUNT;
+      this.initialDropInterval = 0.1;
+      this.events.push({ type: 'intro_step', step: 'boingers' });
     }
 
     return true;
@@ -516,25 +539,26 @@ export class BrawlSimulation {
       return;
     }
 
-    if (ball.targetPit === destPit) {
+    const isGolden = ball.kind === 'golden';
+    if (isGolden || ball.targetPit === destPit) {
       thrower.correctDeliveries++;
       thrower.streak++;
       thrower.maxStreak = Math.max(thrower.maxStreak, thrower.streak);
       thrower.multiplier = multiplierForStreak(thrower.streak);
-      // Big, unmistakable reward for matching the right colour (+25 base, +40 on diagonal snipe!)
-      const base = flight.isDiagonal ? 40 : 25;
+      // Big, unmistakable reward for matching the right colour (+25 base, +40 on diagonal snipe, 2x on Golden!)
+      const base = (flight.isDiagonal ? 40 : 25) * (isGolden ? 2 : 1);
       const pts = base * thrower.multiplier;
       thrower.score += pts;
-      this.players[destPit].rimFlash = 0.7;
-      this.players[destPit].rimFlashColour = destCfg.hex;
+      this.players[destPit].rimFlash = 0.85;
+      this.players[destPit].rimFlashColour = isGolden ? '#ffe033' : destCfg.hex;
 
       this.removeBall(ball.id);
       this.events.push({
         type: 'ball_pop',
         worldX: wx,
         worldZ: wz,
-        hex: destCfg.hex,
-        isGolden: false,
+        hex: isGolden ? '#ffe033' : destCfg.hex,
+        isGolden,
       });
       this.events.push({
         type: 'score_popup',
@@ -542,14 +566,15 @@ export class BrawlSimulation {
         worldX: wx,
         worldZ: wz,
         text: `+${pts}`,
-        subtext:
-          thrower.multiplier > 1
+        subtext: isGolden
+          ? '2× GOLDEN!'
+          : thrower.multiplier > 1
             ? `×${thrower.multiplier}${flight.isDiagonal ? ' SNIPE!' : ''}`
             : flight.isDiagonal
               ? 'SNIPE!'
               : undefined,
-        colour: destCfg.hex,
-        big: thrower.multiplier >= 3,
+        colour: isGolden ? '#ffe033' : destCfg.hex,
+        big: isGolden || thrower.multiplier >= 3,
       });
       return;
     }

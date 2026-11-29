@@ -15,7 +15,7 @@ export type RoundPhase =
   | 'times_up'
   | 'finished';
 
-export type RoundTwistId = 'standard' | 'double_bombs' | 'giant_frenzy' | 'extended_ffa';
+export type RoundTwistId = 'standard' | 'gold_rush' | 'bomb_blitz' | 'double_bombs' | 'giant_frenzy' | 'extended_ffa';
 
 export interface RoundTwist {
   id: RoundTwistId;

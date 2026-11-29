@@ -19,7 +19,7 @@ interface BallVisual {
   group: THREE.Group;
   mesh: THREE.Mesh;
   shadow: THREE.Mesh;
-  trailMesh?: THREE.Mesh;
+  trailDots?: THREE.Mesh[];
   bombRig?: THREE.Group;
   fuseMesh?: THREE.Mesh;
   fuseCurve?: THREE.QuadraticBezierCurve3;
@@ -51,89 +51,72 @@ interface FloorRipple {
 }
 
 /**
- * Custom 3D glossy toy-plastic sphere shader tuned for straight-down orthographic view.
- * Soft natural studio skylight sheen (no harsh white dot!), true Canary Yellow shadow,
- * and clearly visible rotating 3D seams/emblems so tumbling reads unmistakably as 3D.
+ * Real Three.js PBR MeshPhysicalMaterial for balls:
+ * - Participates in real PCFSoftShadowMap (balls physically cast & receive shadows on each other!)
+ * - Reflects a multi-panel procedural studio environment map (no identical copy-paste light spot!)
+ * - Uses Three.js built-in physically-based thin-film iridescence + clearcoat for genuine 3D depth.
  */
-function createGlossyToyBallMaterial(
+function createPhysicalBallMaterial(
   baseHex: number,
-  isYellow: boolean,
+  colourName: string,
   emblemMap: THREE.Texture
-): THREE.ShaderMaterial {
-  const baseColor = new THREE.Color(baseHex);
-  // Keep yellow bright & sunny in shadow instead of turning muddy orange!
-  const deepColor = isYellow
-    ? new THREE.Color(0xc7a300)
-    : baseColor.clone().multiplyScalar(0.46);
-  const rimColor = baseColor.clone().lerp(new THREE.Color(0xffffff), 0.45);
+): THREE.MeshPhysicalMaterial {
+  let colorHex = baseHex;
+  let emissiveHex = 0x000000;
+  let iridRange: [number, number] = [180, 400];
 
-  return new THREE.ShaderMaterial({
-    uniforms: {
-      uBaseColor: { value: baseColor },
-      uDeepColor: { value: deepColor },
-      uRimColor: { value: rimColor },
-      uMap: { value: emblemMap },
-      uStyleMode: { value: 0 }, // 0=plastic, 1=chrome, 2=neon, 3=billiard
-    },
-    vertexShader: `
-      varying vec3 vViewNormal;
-      varying vec2 vUv;
-      void main() {
-        vUv = uv;
-        vViewNormal = normalize(normalMatrix * normal);
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    fragmentShader: `
-      uniform vec3 uBaseColor;
-      uniform vec3 uDeepColor;
-      uniform vec3 uRimColor;
-      uniform sampler2D uMap;
-      uniform float uStyleMode;
-      varying vec3 vViewNormal;
-      varying vec2 vUv;
+  switch (colourName) {
+    case 'RED':
+      colorHex = 0xff243c;      // vibrant true scarlet (zero powder-coat darkness!)
+      emissiveHex = 0x3b040c;
+      iridRange = [150, 340];
+      break;
+    case 'YELLOW':
+      colorHex = 0xffe414;
+      emissiveHex = 0x382800;
+      iridRange = [180, 380];
+      break;
+    case 'GREEN':
+      colorHex = 0x6ae014;
+      emissiveHex = 0x0e3004;
+      iridRange = [200, 420];
+      break;
+    case 'BLUE':
+      colorHex = 0x0a9eff;
+      emissiveHex = 0x041e44;
+      iridRange = [220, 460];
+      break;
+  }
 
-      void main() {
-        vec3 N = normalize(vViewNormal);
-        vec3 V = vec3(0.0, 0.0, 1.0);
+  return new THREE.MeshPhysicalMaterial({
+    color: colorHex,
+    map: emblemMap,
+    emissive: emissiveHex,
+    emissiveIntensity: 0.22,
+    roughness: 0.22,
+    metalness: 0.08,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.14,
+    iridescence: 0.78,
+    iridescenceIOR: 1.36,
+    iridescenceThicknessRange: iridRange,
+    envMapIntensity: 1.15,
+  });
+}
 
-        vec3 L = normalize(vec3(-0.42, 0.52, 0.74));
-        float NdotL = dot(N, L);
-        float shade = smoothstep(-0.65, 0.88, NdotL);
-        vec3 col = mix(uDeepColor, uBaseColor, shade);
-
-        vec3 tex = texture2D(uMap, vUv).rgb;
-        col = mix(col, tex * (0.58 + 0.52 * shade), 0.56);
-
-        // Style 3: Pool Pro white stripe band
-        if (uStyleMode > 2.5) {
-          float band = smoothstep(0.18, 0.21, abs(vUv.y - 0.5));
-          col = mix(vec3(0.95, 0.96, 0.99) * (0.62 + 0.44 * shade), col, band);
-        }
-
-        // Style 1: Chrome Pinball high-contrast metallic reflection
-        if (uStyleMode > 0.5 && uStyleMode < 1.5) {
-          float bandRef = smoothstep(-0.15, 0.35, N.y) * 0.55;
-          col = mix(col * 0.72, uRimColor * 1.15, bandRef);
-        }
-
-        vec3 rimL = normalize(vec3(0.58, -0.62, 0.35));
-        float rimWrap = pow(max(0.0, dot(N, rimL)), 2.2) * pow(1.0 - max(0.0, N.z), 1.4);
-        col += uRimColor * rimWrap * 0.48;
-
-        float fresnel = pow(1.0 - max(0.0, N.z), uStyleMode > 1.5 && uStyleMode < 2.5 ? 2.1 : 3.4);
-        // Style 2: Neon Pulse electric rim glow
-        float rimBoost = (uStyleMode > 1.5 && uStyleMode < 2.5) ? 0.92 : 0.16;
-        col += uRimColor * fresnel * rimBoost;
-
-        vec3 H1 = normalize(L + V);
-        float specBroad = pow(max(0.0, dot(N, H1)), 16.0) * (uStyleMode > 0.5 && uStyleMode < 1.5 ? 0.62 : 0.36);
-        float specTight = pow(max(0.0, dot(N, H1)), 64.0) * (uStyleMode > 0.5 && uStyleMode < 1.5 ? 0.8 : 0.34);
-        col += vec3(1.0) * (specBroad + specTight);
-
-        gl_FragColor = vec4(col, 1.0);
-      }
-    `,
+function createGoldenBallMaterial(): THREE.MeshPhysicalMaterial {
+  return new THREE.MeshPhysicalMaterial({
+    color: 0xffd726,
+    emissive: 0x6b4500,
+    emissiveIntensity: 0.45,
+    roughness: 0.14,
+    metalness: 0.82,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.08,
+    iridescence: 0.9,
+    iridescenceIOR: 1.4,
+    iridescenceThicknessRange: [160, 380],
+    envMapIntensity: 1.45,
   });
 }
 
@@ -148,23 +131,29 @@ function createGlossyBombMaterial(bombMap: THREE.Texture): THREE.ShaderMaterial 
     },
     vertexShader: `
       varying vec3 vViewNormal;
+      varying vec3 vWorldPos;
       varying vec2 vUv;
       void main() {
         vUv = uv;
         vViewNormal = normalize(normalMatrix * normal);
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
       }
     `,
     fragmentShader: `
       uniform sampler2D uMap;
       uniform float uHeat;
       varying vec3 vViewNormal;
+      varying vec3 vWorldPos;
       varying vec2 vUv;
 
       void main() {
         vec3 N = normalize(vViewNormal);
-        vec3 V = vec3(0.0, 0.0, 1.0);
-        vec3 L = normalize(vec3(-0.45, 0.55, 0.72));
+        vec3 toLightW = vec3(0.0, 12.5, 0.0) - vWorldPos;
+        vec3 L = normalize(vec3(toLightW.x, -toLightW.z, toLightW.y));
+        vec3 toEyeW = vec3(0.0, 22.0, 0.0) - vWorldPos;
+        vec3 V = normalize(vec3(toEyeW.x, -toEyeW.z, toEyeW.y));
         float shade = smoothstep(-0.55, 0.88, dot(N, L));
 
         vec3 base = mix(vec3(0.08, 0.10, 0.16), vec3(0.22, 0.26, 0.35), shade);
@@ -172,12 +161,12 @@ function createGlossyBombMaterial(bombMap: THREE.Texture): THREE.ShaderMaterial 
         vec3 col = mix(base, tex * (0.72 + 0.42 * shade), 0.78);
 
         // Cool steel rim highlight
-        float fresnel = pow(1.0 - max(0.0, N.z), 2.8);
+        float fresnel = pow(1.0 - max(0.0, dot(N, V)), 2.8);
         col += vec3(0.45, 0.55, 0.75) * fresnel * 0.35;
 
-        // Soft glossy studio sheen
+        // Soft glossy studio sheen under the real overhead arena spotlight
         vec3 H = normalize(L + V);
-        col += vec3(1.0) * (pow(max(0.0, dot(N, H)), 18.0) * 0.38 + pow(max(0.0, dot(N, H)), 64.0) * 0.32);
+        col += vec3(1.0) * (pow(max(0.0, dot(N, H)), 18.0) * 0.38 + pow(max(0.0, dot(N, H)), 64.0) * 0.36);
 
         // Urgent fiery heat glow as fuse runs out
         col += vec3(1.0, 0.26, 0.05) * uHeat * (0.28 + 0.55 * fresnel);
@@ -217,6 +206,8 @@ export class ArenaScene {
 
   private aimGroup = new THREE.Group();
   private aimSelectRing!: THREE.Mesh;
+  private hoverRing!: THREE.Mesh;
+  private hoverRingMat!: THREE.MeshBasicMaterial;
   private aimChevron!: THREE.Mesh;
   private aimFlickX = 0;
   private aimFlickZ = 0;
@@ -233,11 +224,13 @@ export class ArenaScene {
   private shadowMat = new THREE.MeshBasicMaterial({
     color: 0x000000,
     transparent: true,
-    opacity: 0.42,
+    opacity: 0.22,
     depthWrite: false,
   });
 
-  private plasticMaterials: THREE.ShaderMaterial[] = [];
+  private plasticMaterials: THREE.MeshPhysicalMaterial[] = [];
+  private goldenMaterial!: THREE.MeshPhysicalMaterial;
+  private trailMaterials: Map<string, THREE.MeshBasicMaterial> = new Map();
   private bombTexture!: THREE.CanvasTexture;
   private sparkTexture!: THREE.CanvasTexture;
 
@@ -269,6 +262,7 @@ export class ArenaScene {
     this.renderer.toneMappingExposure = 1.02;
     container.appendChild(this.renderer.domElement);
 
+    this.initStudioEnv();
     this.initMaterials();
     this.initLights();
     this.buildArena();
@@ -278,11 +272,43 @@ export class ArenaScene {
     this.handleResize();
   }
 
+  /**
+   * Procedural 4-panel studio softbox environment map (0 KB, zero external HDRI).
+   * Gives MeshPhysicalMaterial balls real varied studio reflections from every angle!
+   */
+  private initStudioEnv(): void {
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const envScene = new THREE.Scene();
+    envScene.background = new THREE.Color(0x0b1636);
+
+    const panels: [number, [number, number, number], [number, number]][] = [
+      [0xfff5e4, [-9, 10, -7], [11, 7]],   // warm key softbox
+      [0xcce8ff, [10, 9, 6], [10, 7]],     // cool fill softbox
+      [0xffffff, [0, 14, 0], [6, 6]],      // overhead studio ring
+      [0xffe0b2, [8, 6, -9], [8, 5]],      // warm accent kicker
+      [0x9cc8ff, [-9, 5, 8], [8, 5]],      // cool opposite rim
+    ];
+    for (const [hex, pos, [pw, ph]] of panels) {
+      const m = new THREE.Mesh(
+        new THREE.PlaneGeometry(pw, ph),
+        new THREE.MeshBasicMaterial({ color: hex, side: THREE.DoubleSide })
+      );
+      m.position.set(pos[0], pos[1], pos[2]);
+      m.lookAt(0, 0, 0);
+      envScene.add(m);
+    }
+
+    const rt = pmrem.fromScene(envScene, 0.045);
+    this.scene.environment = rt.texture;
+    pmrem.dispose();
+  }
+
   private initMaterials(): void {
     this.plasticMaterials = PITS.map((pit) => {
       const { map } = createPlasticBallTextures(pit);
-      return createGlossyToyBallMaterial(pit.hexNum, pit.colourName === 'YELLOW', map);
+      return createPhysicalBallMaterial(pit.hexNum, pit.colourName, map);
     });
+    this.goldenMaterial = createGoldenBallMaterial();
 
     this.bombTexture = createBombTexture();
     this.sparkTexture = createSparkSpriteTexture();
@@ -511,29 +537,8 @@ export class ArenaScene {
     }
   }
 
-  private buildAdjacentLane(a: (typeof PITS)[number], b: (typeof PITS)[number]): void {
-    const dx = b.x - a.x;
-    const dz = b.z - a.z;
-    const dist = Math.hypot(dx, dz);
-    const length = Math.max(0.8, dist - PIT_RADIUS * 1.9);
-    const midX = (a.x + b.x) / 2;
-    const midZ = (a.z + b.z) / 2;
-    const angle = Math.atan2(dx, dz);
-
-    const rail = new THREE.Mesh(
-      new THREE.BoxGeometry(0.54, 0.14, length),
-      new THREE.MeshStandardMaterial({
-        color: 0x4be38a,
-        emissive: new THREE.Color(0x1db860),
-        emissiveIntensity: 0.45,
-        roughness: 0.35,
-        metalness: 0.4,
-      })
-    );
-    rail.position.set(midX, 0.08, midZ);
-    rail.rotation.y = angle;
-    rail.receiveShadow = true;
-    this.scene.add(rail);
+  private buildAdjacentLane(_a: (typeof PITS)[number], _b: (typeof PITS)[number]): void {
+    // Minimalist clean floor (Blumgi style): adjacent pits read naturally without flat green bridge bars
   }
 
   private buildDiagonalLane(a: (typeof PITS)[number], b: (typeof PITS)[number]): void {
@@ -545,42 +550,50 @@ export class ArenaScene {
     const midZ = (a.z + b.z) / 2;
     const angle = Math.atan2(dx, dz);
 
-    // Solid glowing lane shown when OPEN
+    // Sleek animated glowing floor chevrons (shown ONLY when Free-For-All is OPEN — zero fake yellow bars!)
     const mat = new THREE.MeshStandardMaterial({
-      color: 0xffd426,
+      color: 0xffe44d,
       emissive: new THREE.Color(0xffb800),
-      emissiveIntensity: 1.2,
-      roughness: 0.3,
-      metalness: 0.4,
+      emissiveIntensity: 1.1,
+      transparent: true,
+      opacity: 0.78,
+      roughness: 0.25,
+      depthWrite: false,
     });
     this.diagonalRailMaterials.push(mat);
 
-    const solidRail = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.16, length), mat);
-    solidRail.position.set(midX, 0.09, midZ);
-    solidRail.rotation.y = angle;
-    solidRail.visible = false;
-    this.diagonalRailMeshes.push(solidRail);
-    this.scene.add(solidRail);
+    const chevShape = new THREE.Shape();
+    chevShape.moveTo(0, 0.34);
+    chevShape.lineTo(0.42, -0.14);
+    chevShape.lineTo(0.24, -0.28);
+    chevShape.lineTo(0, 0.0);
+    chevShape.lineTo(-0.24, -0.28);
+    chevShape.lineTo(-0.42, -0.14);
+    chevShape.closePath();
+    const chevGeo = new THREE.ShapeGeometry(chevShape);
 
-    // Dashed closed-lane markers shown when LOCKED
-    const dashGroup = new THREE.Group();
-    dashGroup.position.set(midX, 0.08, midZ);
-    dashGroup.rotation.y = angle;
-    const dashMat = new THREE.MeshBasicMaterial({
-      color: 0x56678a,
-      transparent: true,
-      opacity: 0.45,
-    });
-    const steps = 7;
-    for (let i = 0; i < steps; i++) {
-      const zPos = -length / 2 + ((i + 0.5) / steps) * length;
-      if (Math.abs(zPos) < 1.85) continue; // skip under center hub
-      const dash = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.06, 0.42), dashMat);
-      dash.position.set(0, 0, zPos);
-      dashGroup.add(dash);
+    const chevGroup = new THREE.Group();
+    chevGroup.position.set(midX, 0.04, midZ);
+    chevGroup.rotation.y = angle;
+    chevGroup.visible = false;
+
+    const offsets = [-length * 0.38, -length * 0.24, length * 0.24, length * 0.38];
+    for (const zOff of offsets) {
+      const m = new THREE.Mesh(chevGeo, mat);
+      m.rotation.x = -Math.PI / 2;
+      if (zOff < 0) m.rotation.z = Math.PI;
+      m.position.set(0, 0, zOff);
+      m.renderOrder = 2;
+      chevGroup.add(m);
     }
+
+    this.diagonalRailMeshes.push(chevGroup as unknown as THREE.Mesh);
+    this.scene.add(chevGroup);
+
+    // Clean empty group for locked state (floor stays crisp & uncluttered when locked!)
+    const dashGroup = new THREE.Group();
+    dashGroup.visible = false;
     this.diagonalDashGroups.push(dashGroup);
-    this.scene.add(dashGroup);
   }
 
   private buildAimPreview(): void {
@@ -599,6 +612,20 @@ export class ArenaScene {
     this.aimSelectRing.renderOrder = 5;
     this.aimSelectRing.visible = false;
     this.aimGroup.add(this.aimSelectRing);
+
+    this.hoverRingMat = new THREE.MeshBasicMaterial({
+      color: 0xffe033,
+      transparent: true,
+      opacity: 0.78,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.hoverRing = new THREE.Mesh(new THREE.RingGeometry(0.82, 1.08, 28), this.hoverRingMat);
+    this.hoverRing.rotation.x = -Math.PI / 2;
+    this.hoverRing.position.y = 0.11;
+    this.hoverRing.renderOrder = 4;
+    this.hoverRing.visible = false;
+    this.aimGroup.add(this.hoverRing);
 
     const shape = new THREE.Shape();
     shape.moveTo(0, 0.42);
@@ -657,6 +684,19 @@ export class ArenaScene {
     this.aimChevron.rotation.set(-Math.PI / 2, 0, Math.atan2(-nx, -nz));
   }
 
+  public setHoverBall(ball: BallEntity | null): void {
+    if (!ball) {
+      this.hoverRing.visible = false;
+      return;
+    }
+    const cfg = PITS[ball.pitId];
+    this.hoverRing.visible = true;
+    this.hoverRing.position.set(cfg.x + ball.lx, 0.11, cfg.z + ball.lz);
+    const s = ball.radius * 1.38;
+    this.hoverRing.scale.set(s, s, 1);
+    this.hoverRingMat.color.setHex(ball.kind === 'bomb' ? 0xff4759 : 0xffe033);
+  }
+
   public setArenaTheme(themeId: ArenaThemeId): void {
     const theme = ARENA_THEMES.find((t) => t.id === themeId) ?? ARENA_THEMES[0];
     this.scene.background = new THREE.Color(theme.bgHex);
@@ -671,10 +711,37 @@ export class ArenaScene {
   }
 
   public setBallStyle(styleId: BallStyleId): void {
-    const mode =
-      styleId === 'chrome' ? 1 : styleId === 'neon' ? 2 : styleId === 'billiard' ? 3 : 0;
     for (const mat of this.plasticMaterials) {
-      mat.uniforms.uStyleMode.value = mode;
+      if (styleId === 'chrome') {
+        mat.metalness = 0.84;
+        mat.roughness = 0.12;
+        mat.clearcoat = 1.0;
+        mat.clearcoatRoughness = 0.08;
+        mat.iridescence = 0.45;
+        mat.emissiveIntensity = 0.12;
+      } else if (styleId === 'neon') {
+        mat.metalness = 0.16;
+        mat.roughness = 0.18;
+        mat.clearcoat = 1.0;
+        mat.clearcoatRoughness = 0.12;
+        mat.iridescence = 1.0;
+        mat.emissiveIntensity = 0.65;
+      } else if (styleId === 'billiard') {
+        mat.metalness = 0.04;
+        mat.roughness = 0.09;
+        mat.clearcoat = 1.0;
+        mat.clearcoatRoughness = 0.04;
+        mat.iridescence = 0.2;
+        mat.emissiveIntensity = 0.18;
+      } else {
+        mat.metalness = 0.08;
+        mat.roughness = 0.22;
+        mat.clearcoat = 1.0;
+        mat.clearcoatRoughness = 0.14;
+        mat.iridescence = 0.78;
+        mat.emissiveIntensity = 0.22;
+      }
+      mat.needsUpdate = true;
     }
   }
 
@@ -817,9 +884,19 @@ export class ArenaScene {
       const load = sim.getPitLoadCount(pitId);
       const danger = load >= MAX_PIT_CAPACITY - 3;
 
-      // Physical trampoline ring recoil flex!
+      // Physical trampoline ring recoil flex + subtle rattle when near overflow!
       const recoilScale = 1 + Math.sin(player.rimRecoil * Math.PI) * 0.038;
       this.pitGroups[i].scale.set(recoilScale, 1, recoilScale);
+      if (danger && sim.isPlayable()) {
+        const rattle = 0.065;
+        this.pitGroups[i].position.set(
+          cfg.x + Math.sin(this.clockTime * 48 + i * 2) * rattle,
+          0,
+          cfg.z + Math.cos(this.clockTime * 54 + i) * rattle
+        );
+      } else {
+        this.pitGroups[i].position.set(cfg.x, 0, cfg.z);
+      }
 
       // Update peripheral rim fullness arc when load changes
       if (load !== this.pitLastFillCount[i]) {
@@ -837,9 +914,10 @@ export class ArenaScene {
         );
         fillMesh.visible = load > 0;
       }
+      // Danger warning lives strictly on the dark pit floor gauge (NEVER shifts the outer ring hue!)
       const fillMat = this.pitFillMeshes[i].material as THREE.MeshBasicMaterial;
-      fillMat.color.setHex(danger ? 0xff2a44 : cfg.hexNum);
-      fillMat.opacity = danger ? 0.55 + 0.35 * Math.sin(this.clockTime * 16) : 0.48;
+      fillMat.color.setHex(danger ? 0xffffff : cfg.hexNum);
+      fillMat.opacity = danger ? 0.52 + 0.42 * Math.sin(this.clockTime * 18) : 0.46;
 
       const isHumanPit = pitId === sim.humanPitId;
       const rimMat = this.pitRimMaterials[i];
@@ -847,18 +925,19 @@ export class ArenaScene {
         rimMat.emissive.set(player.rimFlashColour);
         rimMat.emissiveIntensity = 0.5 + player.rimFlash * 1.4;
       } else if (danger) {
-        const warnPulse = 0.5 + 0.5 * Math.sin(this.clockTime * 14);
-        rimMat.emissive.setHex(0xff2233);
-        rimMat.emissiveIntensity = 0.6 + warnPulse * 1.0;
+        // Keep pit ring 100% pure in its OWN colour (so Green never turns yellow!) — strobe brightness only
+        const warnPulse = 0.5 + 0.5 * Math.sin(this.clockTime * 16);
+        rimMat.emissive.setHex(cfg.hexNum);
+        rimMat.emissiveIntensity = 0.35 + warnPulse * 0.95;
       } else {
         rimMat.emissive.setHex(cfg.hexNum);
         rimMat.emissiveIntensity = isHumanPit ? 0.58 : 0.36;
       }
 
       this.pitInnerGlowMaterials[i].opacity = danger
-        ? 0.22 + 0.22 * Math.sin(this.clockTime * 14)
+        ? 0.28 + 0.24 * Math.sin(this.clockTime * 16)
         : isHumanPit
-          ? 0.24
+          ? 0.22
           : 0.12;
     }
 
@@ -885,44 +964,49 @@ export class ArenaScene {
         wz = THREE.MathUtils.lerp(ball.flight.startZ, ball.flight.endZ, t);
         wy = ball.radius + Math.sin(t * Math.PI) * ball.flight.arcHeight;
 
-        const tailStartT = Math.max(0, t - 0.34);
+        // Zero-allocation pooled glowing comet trail (eliminates per-frame TubeGeometry GC churn!)
+        const tailStartT = Math.max(0, t - 0.32);
         if (t - tailStartT > 0.03) {
-          const pts: THREE.Vector3[] = [];
-          const segs = 7;
-          for (let s = 0; s <= segs; s++) {
-            const st = THREE.MathUtils.lerp(tailStartT, t, s / segs);
-            pts.push(
-              new THREE.Vector3(
-                THREE.MathUtils.lerp(ball.flight.startX, ball.flight.endX, st),
-                ball.radius + Math.sin(st * Math.PI) * ball.flight.arcHeight,
-                THREE.MathUtils.lerp(ball.flight.startZ, ball.flight.endZ, st)
-              )
-            );
-          }
-          const trailCurve = new THREE.CatmullRomCurve3(pts);
-          const trailGeo = new THREE.TubeGeometry(trailCurve, 10, ball.radius * 0.28, 7, false);
-          if (!vis.trailMesh) {
+          if (!vis.trailDots) {
             const trailHex =
-              ball.kind === 'bomb' ? '#ff6a2b' : PITS[ball.targetPit ?? 0].hex;
-            vis.trailMesh = new THREE.Mesh(
-              trailGeo,
-              new THREE.MeshBasicMaterial({
+              ball.kind === 'bomb'
+                ? '#ff6a2b'
+                : ball.kind === 'golden'
+                  ? '#ffe033'
+                  : PITS[ball.targetPit ?? 0].hex;
+            let tMat = this.trailMaterials.get(trailHex);
+            if (!tMat) {
+              tMat = new THREE.MeshBasicMaterial({
                 color: trailHex,
                 transparent: true,
-                opacity: 0.62,
+                opacity: 0.52,
                 depthWrite: false,
-              })
+              });
+              this.trailMaterials.set(trailHex, tMat);
+            }
+            vis.trailDots = [];
+            for (let s = 0; s < 6; s++) {
+              const dot = new THREE.Mesh(this.particleGeo, tMat);
+              this.scene.add(dot);
+              vis.trailDots.push(dot);
+            }
+          }
+          for (let s = 0; s < vis.trailDots.length; s++) {
+            const frac = (s + 1) / (vis.trailDots.length + 1);
+            const st = THREE.MathUtils.lerp(tailStartT, t, frac);
+            const dot = vis.trailDots[s];
+            dot.visible = true;
+            dot.position.set(
+              THREE.MathUtils.lerp(ball.flight.startX, ball.flight.endX, st),
+              ball.radius + Math.sin(st * Math.PI) * ball.flight.arcHeight,
+              THREE.MathUtils.lerp(ball.flight.startZ, ball.flight.endZ, st)
             );
-            this.scene.add(vis.trailMesh);
-          } else {
-            vis.trailMesh.geometry.dispose();
-            vis.trailMesh.geometry = trailGeo;
-            vis.trailMesh.visible = true;
+            dot.scale.setScalar(ball.radius * (1.1 + frac * 1.45));
           }
         }
       } else {
-        if (vis.trailMesh) {
-          vis.trailMesh.visible = false;
+        if (vis.trailDots) {
+          for (const dot of vis.trailDots) dot.visible = false;
         }
         const pitCfg = PITS[ball.pitId];
         wx = pitCfg.x + ball.lx;
@@ -940,14 +1024,16 @@ export class ArenaScene {
 
       const airH = Math.max(0, wy - ball.radius);
       const heightBoost = 1 + Math.min(0.32, airH * 0.085);
-      const sq = THREE.MathUtils.clamp(ball.squash * 0.14, -0.035, 0.045);
+      // Tactile rubber bounce-squash on trampoline impact
+      const sq = THREE.MathUtils.clamp(ball.squash * 0.24, -0.07, 0.12);
       const sy = ball.radius * heightBoost * (1 - sq);
-      const sxz = ball.radius * heightBoost * (1 + sq * 0.45);
+      const sxz = ball.radius * heightBoost * (1 + sq * 0.6);
       vis.mesh.scale.set(sxz, sy, sxz);
 
-      const heightFactor = Math.max(0.35, 1 - airH * 0.09);
-      vis.shadow.position.set(wx + airH * 0.16, 0.03, wz + airH * 0.14);
-      vis.shadow.scale.setScalar(ball.radius * 0.96 * heightFactor);
+      // Subtle contact AO shadow tucked directly beneath the ball (real directional shadow comes from PCFSoftShadowMap!)
+      const heightFactor = Math.max(0.2, 1 - airH * 0.22);
+      vis.shadow.position.set(wx, 0.03, wz);
+      vis.shadow.scale.setScalar(ball.radius * 0.88 * heightFactor);
 
       if (ball.kind === 'bomb' && vis.bombRig && vis.fuseSpark && vis.bombShader && vis.fuseCurve && vis.fuseMesh) {
         const burnRatio = Math.max(0.1, Math.min(1, ball.fuseRemaining / Math.max(0.1, ball.fuseMax)));
@@ -1021,10 +1107,9 @@ export class ArenaScene {
       if (!activeIds.has(id)) {
         this.scene.remove(vis.group);
         this.scene.remove(vis.shadow);
-        if (vis.trailMesh) {
-          this.scene.remove(vis.trailMesh);
-          vis.trailMesh.geometry.dispose();
-          (vis.trailMesh.material as THREE.Material).dispose();
+        if (vis.trailDots) {
+          for (const dot of vis.trailDots) this.scene.remove(dot);
+          vis.trailDots = undefined;
         }
         if (vis.bombRig) {
           vis.bombRig.traverse((obj) => {
@@ -1105,6 +1190,8 @@ export class ArenaScene {
     if (ball.kind === 'bomb') {
       bombShader = createGlossyBombMaterial(this.bombTexture);
       mat = bombShader;
+    } else if (ball.kind === 'golden') {
+      mat = this.goldenMaterial;
     } else {
       mat = this.plasticMaterials[ball.targetPit ?? 0];
     }

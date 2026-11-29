@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getValidTargets, PITS, PIT_RADIUS } from '../game/constants';
+import { DIAGONAL_PIT, getValidTargets, PITS, PIT_RADIUS } from '../game/constants';
 import type { BrawlSimulation } from '../game/simulation';
 import type { BallEntity, PitId } from '../game/types';
 import type { ArenaScene } from './scene';
@@ -20,6 +20,8 @@ export class BrawlInput {
   private grabbedBallId: number | null = null;
   private grabStartWorld = new THREE.Vector3();
   private currentTarget: PitId | null = null;
+  private blockedBombTarget: PitId | null = null;
+  private cursorEl = document.getElementById('arcade-cursor');
 
   constructor(
     private domElement: HTMLElement,
@@ -27,10 +29,52 @@ export class BrawlInput {
     private sim: BrawlSimulation
   ) {
     domElement.addEventListener('pointerdown', this.onPointerDown);
+    domElement.addEventListener('pointerleave', this.onPointerLeave);
     window.addEventListener('pointermove', this.onPointerMove);
     window.addEventListener('pointerup', this.onPointerUp);
     window.addEventListener('pointercancel', this.onPointerUp);
   }
+
+  private isBallGrabbable(b: BallEntity, humanId: PitId): boolean {
+    if (b.pitId !== humanId) return false;
+    if (b.state === 'in_pit') return true;
+    // Allow grabbing bombs/balls finishing their drop bounce so freshly landed bombs NEVER ignore clicks!
+    if (b.state === 'dropping' && b.y <= 2.4) return true;
+    return false;
+  }
+
+  private findNearestGrabbableBall(pt: THREE.Vector3, humanId: PitId): BallEntity | null {
+    const humanPit = PITS[humanId];
+    const distFromPit = Math.hypot(pt.x - humanPit.x, pt.z - humanPit.z);
+    if (distFromPit > PIT_RADIUS + 1.55) return null;
+
+    let bestBall: BallEntity | null = null;
+    let bestScore = 1.55;
+    for (const b of this.sim.balls) {
+      if (!this.isBallGrabbable(b, humanId)) continue;
+      const wx = humanPit.x + b.lx;
+      const wz = humanPit.z + b.lz;
+      // Give bombs a generous grab priority bonus so clicking near a bomb always grabs the bomb!
+      const d = Math.hypot(pt.x - wx, pt.z - wz) - (b.kind === 'bomb' ? 0.42 : 0);
+      if (d < bestScore) {
+        bestScore = d;
+        bestBall = b;
+      }
+    }
+    return bestBall;
+  }
+
+  public hideCustomCursor(): void {
+    this.domElement.classList.remove('custom-cursor-active');
+    this.cursorEl?.classList.add('hidden');
+    this.arena.setHoverBall(null);
+  }
+
+  private onPointerLeave = (): void => {
+    if (this.grabbedBallId === null) {
+      this.hideCustomCursor();
+    }
+  };
 
   private getWorldPoint(e: PointerEvent): THREE.Vector3 | null {
     const rect = this.domElement.getBoundingClientRect();
@@ -49,6 +93,18 @@ export class BrawlInput {
     const dirX = dx / dragDist;
     const dirZ = dz / dragDist;
     const humanCfg = PITS[humanId];
+
+    // Prevent silent diagonal-swipe hijack: if diagonals are locked and the player
+    // clearly aimed straight toward the diagonal corner pit, do NOT redirect sideways!
+    if (!this.sim.diagonalsOpen) {
+      const diagCfg = PITS[DIAGONAL_PIT[humanId]];
+      const dtx = diagCfg.x - humanCfg.x;
+      const dtz = diagCfg.z - humanCfg.z;
+      const dtLen = Math.hypot(dtx, dtz) || 1;
+      const diagDot = (dirX * dtx + dirZ * dtz) / dtLen;
+      if (diagDot > 0.86) return null;
+    }
+
     let validTargets = getValidTargets(humanId, this.sim.diagonalsOpen);
 
     if (ball.kind === 'bomb' && ball.noReturnTimer > 0 && ball.lastSenderPit !== null) {
@@ -56,7 +112,7 @@ export class BrawlInput {
     }
 
     let chosen: PitId | null = null;
-    let bestDot = 0.3;
+    let bestDot = 0.35;
     for (const tId of validTargets) {
       const tCfg = PITS[tId];
       const tx = tCfg.x - humanCfg.x;
@@ -81,37 +137,55 @@ export class BrawlInput {
     const pt = this.getWorldPoint(e);
     if (!pt) return;
 
-    const humanPit = PITS[humanId];
-    const distFromPit = Math.hypot(pt.x - humanPit.x, pt.z - humanPit.z);
-    if (distFromPit > PIT_RADIUS + 1.45) return;
-
-    let bestBall: BallEntity | null = null;
-    let bestScore = 2.45;
-    for (const b of this.sim.balls) {
-      if (b.pitId !== humanId || b.state !== 'in_pit') continue;
-      const wx = humanPit.x + b.lx;
-      const wz = humanPit.z + b.lz;
-      const d = Math.hypot(pt.x - wx, pt.z - wz) - (b.kind === 'bomb' ? 0.25 : 0);
-      if (d < bestScore) {
-        bestScore = d;
-        bestBall = b;
-      }
-    }
+    const bestBall = this.findNearestGrabbableBall(pt, humanId);
 
     if (bestBall) {
+      // If caught right at the end of a drop bounce, settle it immediately so launchBall accepts it!
+      if (bestBall.state === 'dropping') {
+        bestBall.state = 'in_pit';
+        bestBall.y = bestBall.radius;
+        bestBall.vy = 0;
+      }
       this.activePointerId = e.pointerId;
       this.grabbedBallId = bestBall.id;
       this.sim.grabbedBallId = bestBall.id;
       this.grabStartWorld.copy(pt);
       this.currentTarget = null;
+      this.blockedBombTarget = null;
+      this.arena.setHoverBall(null);
       this.arena.setAimPreview(bestBall, 0, 0);
+      if (e.pointerType === 'mouse' && this.cursorEl) {
+        this.cursorEl.classList.add('grabbing');
+      }
     }
   };
 
   private onPointerMove = (e: PointerEvent): void => {
-    if (this.grabbedBallId === null || e.pointerId !== this.activePointerId) return;
     const humanId = this.sim.humanPitId;
-    if (!this.sim.isPlayable() || this.sim.players[humanId].stunTimer > 0) {
+    const playable = this.sim.isPlayable() && this.sim.players[humanId].stunTimer <= 0;
+
+    // Update high-contrast desktop arcade reticle on mouse/trackpad movement
+    if (e.pointerType === 'mouse') {
+      const overCanvas = e.target === this.domElement || this.grabbedBallId !== null;
+      if (playable && overCanvas && this.cursorEl) {
+        this.domElement.classList.add('custom-cursor-active');
+        this.cursorEl.classList.remove('hidden');
+        this.cursorEl.style.transform = `translate3d(${e.clientX}px, ${e.clientY}px, 0)`;
+        if (this.grabbedBallId === null) {
+          const hoverPt = this.getWorldPoint(e);
+          const hovered = hoverPt ? this.findNearestGrabbableBall(hoverPt, humanId) : null;
+          this.arena.setHoverBall(hovered);
+          this.cursorEl.classList.toggle('locked', hovered !== null && hovered.kind !== 'bomb');
+          this.cursorEl.classList.toggle('bomb-lock', hovered !== null && hovered.kind === 'bomb');
+          this.cursorEl.classList.remove('grabbing');
+        }
+      } else if (this.grabbedBallId === null) {
+        this.hideCustomCursor();
+      }
+    }
+
+    if (this.grabbedBallId === null || e.pointerId !== this.activePointerId) return;
+    if (!playable) {
       this.clearGrab();
       return;
     }
@@ -131,7 +205,21 @@ export class BrawlInput {
     const dz = pt.z - this.grabStartWorld.z;
     const dragDist = Math.hypot(dx, dz);
 
-    const instantTarget = this.resolveTarget(ball, dx, dz, 0.62);
+    // Track if the player is actively flicking a bomb back at its blocked sender
+    this.blockedBombTarget = null;
+    if (ball.kind === 'bomb' && ball.noReturnTimer > 0 && ball.lastSenderPit !== null && dragDist >= 0.45) {
+      const sCfg = PITS[ball.lastSenderPit];
+      const hCfg = PITS[humanId];
+      const sx = sCfg.x - hCfg.x;
+      const sz = sCfg.z - hCfg.z;
+      const sLen = Math.hypot(sx, sz) || 1;
+      const dot = ((dx / dragDist) * sx + (dz / dragDist) * sz) / sLen;
+      if (dot > 0.72) {
+        this.blockedBombTarget = ball.lastSenderPit;
+      }
+    }
+
+    const instantTarget = this.resolveTarget(ball, dx, dz, 0.88);
     if (instantTarget !== null) {
       if (this.sim.launchBall(ball.id, humanId, instantTarget)) {
         this.clearGrab();
@@ -139,23 +227,57 @@ export class BrawlInput {
       }
     }
 
-    this.currentTarget = dragDist >= 0.24 ? this.resolveTarget(ball, dx, dz, 0.24) : null;
+    this.currentTarget = dragDist >= 0.16 ? this.resolveTarget(ball, dx, dz, 0.16) : null;
     this.arena.setAimPreview(ball, dx, dz);
   };
 
   private onPointerUp = (e: PointerEvent): void => {
     if (this.grabbedBallId === null || e.pointerId !== this.activePointerId) return;
+    const humanId = this.sim.humanPitId;
     if (this.currentTarget !== null) {
-      this.sim.launchBall(this.grabbedBallId, this.sim.humanPitId, this.currentTarget);
+      this.sim.launchBall(this.grabbedBallId, humanId, this.currentTarget);
+    } else {
+      const ball = this.sim.balls.find(
+        (b) => b.id === this.grabbedBallId && b.pitId === humanId && b.state === 'in_pit'
+      );
+      if (ball && ball.kind === 'bomb') {
+        if (this.blockedBombTarget !== null) {
+          // Give instant feedback if they tried to flick a bomb straight back at its sender
+          const hCfg = PITS[humanId];
+          this.sim.events.push({
+            type: 'score_popup',
+            pitId: humanId,
+            worldX: hCfg.x,
+            worldZ: hCfg.z - 0.5,
+            text: 'NO RETURN!',
+            colour: '#ff4759',
+          });
+        } else {
+          // Panic-clicking (tap without dragging) a bomb immediately punts it to the best valid opponent!
+          let validTargets = getValidTargets(humanId, this.sim.diagonalsOpen);
+          if (ball.noReturnTimer > 0 && ball.lastSenderPit !== null) {
+            validTargets = validTargets.filter((t) => t !== ball.lastSenderPit);
+          }
+          if (validTargets.length > 0) {
+            validTargets.sort((a, b) => this.sim.players[b].score - this.sim.players[a].score);
+            this.sim.launchBall(ball.id, humanId, validTargets[0]);
+          }
+        }
+      }
     }
     this.clearGrab();
   };
 
   /** Called every frame to auto-clear stale grabs if ball exploded/removed or player stunned */
   public validateGrab(): void {
-    if (this.grabbedBallId === null) return;
     const humanId = this.sim.humanPitId;
-    if (!this.sim.isPlayable() || this.sim.players[humanId].stunTimer > 0) {
+    if (!this.sim.isPlayable()) {
+      this.hideCustomCursor();
+      if (this.grabbedBallId !== null) this.clearGrab();
+      return;
+    }
+    if (this.grabbedBallId === null) return;
+    if (this.sim.players[humanId].stunTimer > 0) {
       this.clearGrab();
       return;
     }
@@ -172,6 +294,11 @@ export class BrawlInput {
     this.grabbedBallId = null;
     this.sim.grabbedBallId = null;
     this.currentTarget = null;
+    this.blockedBombTarget = null;
     this.arena.setAimPreview(null);
+    this.cursorEl?.classList.remove('grabbing');
+    if (!this.sim.isPlayable()) {
+      this.hideCustomCursor();
+    }
   }
 }

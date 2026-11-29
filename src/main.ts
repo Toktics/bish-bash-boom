@@ -1,3 +1,10 @@
+import '@fontsource/luckiest-guy/400.css';
+import '@fontsource/fredoka/600.css';
+import '@fontsource/fredoka/700.css';
+import '@fontsource/outfit/600.css';
+import '@fontsource/outfit/700.css';
+import '@fontsource/outfit/800.css';
+import '@fontsource/outfit/900.css';
 import { SoundFX } from './audio/sfx';
 import { BotController } from './game/bots';
 import {
@@ -24,6 +31,7 @@ import { ArenaScene } from './render/scene';
 
 const TEACH_BOMB_KEY = 'bbb_teach_bomb_v1';
 const TEACH_FFA_KEY = 'bbb_teach_ffa_v1';
+const TEACH_FLICK_KEY = 'bbb_teach_flick_v1';
 
 class BishBashBoomApp {
   private arena: ArenaScene;
@@ -52,12 +60,15 @@ class BishBashBoomApp {
   private teachTitleEl = document.getElementById('teach-title')!;
   private teachBodyEl = document.getElementById('teach-body')!;
   private startOverlay = document.getElementById('start-overlay')!;
-  private lobbyOverlay = document.getElementById('lobby-overlay')!;
+  private metaTopBarEl = document.getElementById('meta-top-bar')!;
   private drawerOverlay = document.getElementById('drawer-overlay')!;
   private settingsOverlay = document.getElementById('settings-overlay')!;
   private resultsOverlay = document.getElementById('results-overlay')!;
-  private bestScoreStrip = document.getElementById('best-score-strip')!;
-  private dailyDateLabel = document.getElementById('daily-date-label')!;
+  private firstFlickLayer = document.getElementById('first-flick-layer')!;
+  private firstFlickLine = document.getElementById('first-flick-line') as unknown as SVGLineElement;
+  private firstFlickHand = document.getElementById('first-flick-hand')!;
+  private matchesCompleted = 0;
+  private hasEnteredMatch = false;
 
   private pitBadgeEls: HTMLElement[] = [];
   private pitMoodOverrides: { mood: MascotMood; until: number }[] = [
@@ -77,21 +88,20 @@ class BishBashBoomApp {
   private multPopTimer: number | null = null;
   private boingTimers: (number | null)[] = [null, null, null, null];
   private pickerWinkTimers: (number | null)[] = [null, null, null, null];
+  private pickerWinkDelayTimers: (number | null)[] = [null, null, null, null];
   private pausedForTeach = false;
   private pausedForSettings = false;
   private pauseStartedAt: number | null = null;
   private teachOpenedAt = 0;
   private seenBombTeach = sdk.readStorage(TEACH_BOMB_KEY) === '1';
   private seenFfaTeach = sdk.readStorage(TEACH_FFA_KEY) === '1';
+  private seenFirstFlick = sdk.readStorage(TEACH_FLICK_KEY) === '1';
   private lastMult = 1;
   private hitstopTimer = 0;
   private lastFrameTime = performance.now();
 
   private activeMode: MatchConfig['mode'] = 'solo';
   private activeDrawerTab: 'quests' | 'arenas' | 'balls' = 'quests';
-  private lobbyInterval: number | null = null;
-  private lobbyCountdown = 5;
-  private currentRoomCode = 'BOOM-4821';
   private lastRewardSummary: RoundRewardSummary | null = null;
 
   constructor() {
@@ -111,6 +121,7 @@ class BishBashBoomApp {
     this.buildPitBadges();
     this.bindUI();
     this.refreshHomeMetaUI();
+    this.updateMetaBarVisibility();
     this.spawnTitleShowcaseBalls();
 
     // Render frame 0 synchronously so there is NEVER a blank WebGL flash before first rAF!
@@ -122,11 +133,6 @@ class BishBashBoomApp {
         this.syncHudPositions();
       }
     });
-
-    const roomParam = sdk.getRoomParam();
-    if (roomParam) {
-      this.openMultiplayerLobby(roomParam);
-    }
 
     requestAnimationFrame(this.loop);
   }
@@ -199,9 +205,6 @@ class BishBashBoomApp {
   }
 
   private bindUI(): void {
-    const today = getTodayDateString();
-    this.dailyDateLabel.textContent = today;
-
     // Brawler picker on Home Hub (with one-time wink animation on select)
     document.querySelectorAll<HTMLButtonElement>('#brawler-picker .brawler-slot').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -221,17 +224,28 @@ class BishBashBoomApp {
 
     document.getElementById('btn-multiplayer')!.addEventListener('click', () => {
       this.sfx.unlock();
-      this.openMultiplayerLobby();
+      this.startNewMatch(this.makeMatchConfig('multiplayer'));
     });
 
-    document.getElementById('btn-daily-challenge')!.addEventListener('click', () => {
+    document.getElementById('btn-play-again')!.addEventListener('click', async () => {
+      const btn = document.getElementById('btn-play-again') as HTMLButtonElement;
+      if (btn.disabled) return;
+      btn.disabled = true;
       this.sfx.unlock();
-      this.startNewMatch(this.makeMatchConfig('daily'));
-    });
-
-    document.getElementById('btn-play-again')!.addEventListener('click', () => {
-      this.sfx.unlock();
-      this.startNewMatch(this.makeMatchConfig(this.activeMode));
+      this.matchesCompleted++;
+      try {
+        if (this.matchesCompleted % 2 === 0) {
+          this.sfx.setAdPaused(true);
+          try {
+            await sdk.commercialBreak();
+          } finally {
+            this.sfx.setAdPaused(false);
+          }
+        }
+        this.startNewMatch(this.makeMatchConfig(this.activeMode));
+      } finally {
+        btn.disabled = false;
+      }
     });
 
     document.getElementById('btn-results-home')!.addEventListener('click', () => {
@@ -239,7 +253,7 @@ class BishBashBoomApp {
       this.returnToHome();
     });
 
-    document.getElementById('hud-home-btn')!.addEventListener('click', () => {
+    document.getElementById('btn-settings-menu')!.addEventListener('click', () => {
       this.sfx.unlock();
       this.returnToHome();
     });
@@ -269,30 +283,6 @@ class BishBashBoomApp {
       }
     });
 
-    // Lobby controls
-    document.getElementById('btn-lobby-close')!.addEventListener('click', () => {
-      this.closeLobby();
-    });
-    document.getElementById('btn-lobby-go')!.addEventListener('click', () => {
-      this.sfx.unlock();
-      this.closeLobby();
-      this.startNewMatch(this.makeMatchConfig('multiplayer'));
-    });
-    document.getElementById('btn-copy-invite')!.addEventListener('click', async () => {
-      const url = await sdk.createInviteUrl(this.currentRoomCode);
-      try {
-        await navigator.clipboard.writeText(url);
-      } catch {
-        // Clipboard fallback
-      }
-      const btn = document.getElementById('btn-copy-invite')!;
-      btn.textContent = '✓ LINK COPIED!';
-      this.sfx.playCoinChime();
-      window.setTimeout(() => {
-        btn.textContent = '🔗 COPY INVITE LINK';
-      }, 1800);
-    });
-
     // Quests & Style Drawer
     document.getElementById('btn-open-quests')!.addEventListener('click', () => {
       this.sfx.unlock();
@@ -312,16 +302,19 @@ class BishBashBoomApp {
       });
     });
 
-    // Settings Cog (Home Hub & In-Game HUD — Match Quake audio channel split!)
+    // Settings Cog (Home Hub & In-Game HUD)
     const openSettings = () => {
       this.sfx.unlock();
-      if (this.sim.phase !== 'idle' && this.sim.phase !== 'finished') {
+      const inActiveMatch = this.sim.phase !== 'idle' && this.sim.phase !== 'finished';
+      if (inActiveMatch) {
         if (!this.pausedForSettings && !this.pausedForTeach) {
           this.pauseStartedAt = performance.now();
         }
         this.pausedForSettings = true;
         this.input.clearGrab();
+        this.input.hideCustomCursor();
       }
+      document.getElementById('btn-settings-menu')!.classList.toggle('hidden', !inActiveMatch);
       this.refreshSettingsUI();
       this.settingsOverlay.classList.remove('hidden');
     };
@@ -363,18 +356,6 @@ class BishBashBoomApp {
       this.sfx.setMusicVolume(Number(volSlider.value) / 100);
       this.refreshSettingsUI();
     });
-    document.getElementById('btn-reset-tips')!.addEventListener('click', () => {
-      this.seenBombTeach = false;
-      this.seenFfaTeach = false;
-      sdk.writeStorage(TEACH_BOMB_KEY, '0');
-      sdk.writeStorage(TEACH_FFA_KEY, '0');
-      const btn = document.getElementById('btn-reset-tips')!;
-      btn.textContent = '✓ RESET!';
-      this.sfx.playCoinChime();
-      window.setTimeout(() => {
-        btn.textContent = 'REPLAY';
-      }, 1400);
-    });
 
     // Free +100 Coins Rewarded Ad button inside Shop/Quests Drawer
     document.getElementById('btn-free-coins')!.addEventListener('click', async () => {
@@ -393,9 +374,10 @@ class BishBashBoomApp {
         this.sfx.playCoinChime();
         this.refreshHomeMetaUI();
         this.renderDrawer();
-        btn.textContent = '✓ +100 🪙 ADDED!';
+        const label = btn.querySelector('span');
+        if (label) label.textContent = '+100 ADDED!';
         window.setTimeout(() => {
-          btn.textContent = '📺 WATCH AD FOR +100 🪙';
+          if (label) label.textContent = 'WATCH AD FOR +100';
           btn.disabled = false;
         }, 1600);
       } else {
@@ -425,28 +407,47 @@ class BishBashBoomApp {
     });
   }
 
+  private getPickerRestSrc(pitId: PitId): string {
+    // Green uses its matching smug open-eye <-> smug wink pair on the Home Hub selector
+    return pitId === 2 ? PITS[pitId].mascotSprites.smug : PITS[pitId].mascotSprites.idle;
+  }
+
+  private getPickerWinkSrc(pitId: PitId): string {
+    if (pitId === 2) {
+      return PITS[pitId].mascotAltSprites?.smug ?? PITS[pitId].mascotSprites.smug;
+    }
+    return PITS[pitId].mascotAltSprites?.idle ?? PITS[pitId].mascotSprites.idle;
+  }
+
   private triggerPickerWink(pitId: PitId): void {
     const slots = document.querySelectorAll<HTMLButtonElement>('#brawler-picker .brawler-slot');
     slots.forEach((slot) => {
       const id = Number(slot.dataset.pit) as PitId;
       const img = slot.querySelector('img') as HTMLImageElement | null;
       if (!img) return;
+      if (this.pickerWinkDelayTimers[id] !== null) {
+        window.clearTimeout(this.pickerWinkDelayTimers[id]!);
+        this.pickerWinkDelayTimers[id] = null;
+      }
       if (this.pickerWinkTimers[id] !== null) {
         window.clearTimeout(this.pickerWinkTimers[id]!);
         this.pickerWinkTimers[id] = null;
       }
       slot.classList.remove('winking');
+      img.src = this.getPickerRestSrc(id);
       if (id === pitId) {
-        img.src = PITS[id].mascotAltSprites?.idle ?? PITS[id].mascotSprites.idle;
-        void slot.offsetWidth;
-        slot.classList.add('winking');
-        this.pickerWinkTimers[id] = window.setTimeout(() => {
-          img.src = PITS[id].mascotSprites.idle;
-          slot.classList.remove('winking');
-          this.pickerWinkTimers[id] = null;
-        }, 380);
-      } else {
-        img.src = PITS[id].mascotSprites.idle;
+        // Wait 0.5s after selecting so the player's eyes settle on the brawler before the wink!
+        this.pickerWinkDelayTimers[id] = window.setTimeout(() => {
+          this.pickerWinkDelayTimers[id] = null;
+          img.src = this.getPickerWinkSrc(id);
+          void slot.offsetWidth;
+          slot.classList.add('winking');
+          this.pickerWinkTimers[id] = window.setTimeout(() => {
+            img.src = this.getPickerRestSrc(id);
+            slot.classList.remove('winking');
+            this.pickerWinkTimers[id] = null;
+          }, 420);
+        }, 500);
       }
     });
   }
@@ -481,11 +482,12 @@ class BishBashBoomApp {
     const p = this.meta.profile;
     const { tier, progressRatio } = getLeagueForTrophies(p.trophies);
 
-    document.getElementById('rank-icon')!.textContent = tier.icon;
+    const shieldPath = document.querySelector('#rank-icon path') as SVGPathElement | null;
+    if (shieldPath) shieldPath.setAttribute('fill', tier.color);
     const rankName = document.getElementById('rank-name')!;
     rankName.textContent = tier.name;
     rankName.style.color = tier.color;
-    document.getElementById('rank-trophies')!.textContent = `${p.trophies} 🏆`;
+    document.getElementById('rank-trophies')!.textContent = String(p.trophies);
     (document.getElementById('rank-fill') as HTMLElement).style.width = `${Math.round(progressRatio * 100)}%`;
 
     document.getElementById('home-coins')!.textContent = String(p.coins);
@@ -495,77 +497,24 @@ class BishBashBoomApp {
     const notif = document.getElementById('quest-notif')!;
     notif.textContent = String(claimable);
     notif.classList.toggle('hidden', claimable === 0);
-
-    document.querySelectorAll<HTMLButtonElement>('#brawler-picker .brawler-slot').forEach((btn) => {
-      btn.classList.toggle('selected', Number(btn.dataset.pit) === p.selectedPit);
-    });
-
-    const dailyKey = `bbb_daily_${getTodayDateString()}`;
-    const dailyBest = Number(sdk.readStorage(dailyKey) || '0');
-    const parts: string[] = [];
-    if (p.bestScore > 0) parts.push(`<span>BEST: <strong>${p.bestScore}</strong></span>`);
-    if (p.wins > 0) parts.push(`<span>WINS: <strong>${p.wins}</strong></span>`);
-    if (dailyBest > 0) parts.push(`<span>TODAY: <strong>${dailyBest}</strong></span>`);
-    this.bestScoreStrip.innerHTML = parts.join('');
   }
 
-  private openMultiplayerLobby(customCode?: string): void {
-    this.currentRoomCode =
-      customCode || `BOOM-${Math.floor(1000 + Math.random() * 9000)}`;
-    document.getElementById('lobby-room-code')!.textContent = this.currentRoomCode;
-    this.lobbyOverlay.classList.remove('hidden');
-    this.lobbyCountdown = 5;
-    this.renderLobbySeats(1);
-
-    if (this.lobbyInterval !== null) window.clearInterval(this.lobbyInterval);
-    let filled = 1;
-    const statusEl = document.getElementById('lobby-status')!;
-    statusEl.textContent = `MATCHING PLAYERS... (${this.lobbyCountdown}s)`;
-
-    this.lobbyInterval = window.setInterval(() => {
-      this.lobbyCountdown--;
-      filled = Math.min(4, filled + 1);
-      this.renderLobbySeats(filled);
-      this.sfx.playChunkyClick(0.95 + filled * 0.06);
-
-      if (this.lobbyCountdown <= 0) {
-        this.closeLobby();
-        this.startNewMatch(this.makeMatchConfig('multiplayer'));
-      } else {
-        statusEl.textContent =
-          filled >= 4
-            ? `LOBBY FULL — STARTING IN ${this.lobbyCountdown}...`
-            : `BATTLE STARTS IN ${this.lobbyCountdown}...`;
-      }
-    }, 1000);
-  }
-
-  private renderLobbySeats(filledCount: number): void {
-    const humanId = this.meta.profile.selectedPit;
-    const fakeHandles = ['TurboFox', 'ZappyKid', 'NeonAce', 'Brawler99'];
-    const seatsEl = document.getElementById('lobby-seats')!;
-    let botIdx = 0;
-
-    seatsEl.innerHTML = PITS.map((pit) => {
-      const isHuman = pit.id === humanId;
-      const isJoined = isHuman || botIdx < filledCount - 1;
-      const label = isHuman ? 'YOU' : isJoined ? fakeHandles[pit.id] : 'SEARCHING...';
-      if (!isHuman) botIdx++;
-      return `
-        <div class="seat-card${isJoined ? '' : ' waiting'}" style="--seat-color:${pit.hex}">
-          <img src="${pit.mascotSprites.idle}" alt="${pit.name}" />
-          <div class="seat-name">${label}</div>
-          <div class="seat-status">${isJoined ? '✓ READY' : 'JOINING...'}</div>
-        </div>`;
-    }).join('');
-  }
-
-  private closeLobby(): void {
-    if (this.lobbyInterval !== null) {
-      window.clearInterval(this.lobbyInterval);
-      this.lobbyInterval = null;
+  private updateMetaBarVisibility(): void {
+    const inActiveMatch = this.sim.phase !== 'idle' && this.sim.phase !== 'finished';
+    if (inActiveMatch) {
+      this.metaTopBarEl.classList.add('hidden');
+      return;
     }
-    this.lobbyOverlay.classList.add('hidden');
+
+    this.metaTopBarEl.classList.remove('hidden');
+    const onResults = !this.resultsOverlay.classList.contains('hidden');
+    const showFullMeta = onResults || this.meta.profile.gamesPlayed > 0 || this.hasEnteredMatch;
+
+    document.getElementById('home-rank-pill')!.classList.toggle('hidden', !showFullMeta);
+    document.getElementById('home-coin-pill')!.classList.toggle('hidden', !showFullMeta);
+    document.getElementById('btn-open-quests')!.classList.toggle('hidden', !showFullMeta);
+    document.getElementById('btn-open-style')!.classList.toggle('hidden', !showFullMeta);
+    document.getElementById('home-settings-btn')!.classList.toggle('hidden', onResults);
   }
 
   private openDrawer(tab: 'quests' | 'arenas' | 'balls'): void {
@@ -706,6 +655,10 @@ class BishBashBoomApp {
         window.clearTimeout(this.boingTimers[i]!);
         this.boingTimers[i] = null;
       }
+      if (this.pickerWinkDelayTimers[i] !== null) {
+        window.clearTimeout(this.pickerWinkDelayTimers[i]!);
+        this.pickerWinkDelayTimers[i] = null;
+      }
       if (this.pickerWinkTimers[i] !== null) {
         window.clearTimeout(this.pickerWinkTimers[i]!);
         this.pickerWinkTimers[i] = null;
@@ -716,15 +669,15 @@ class BishBashBoomApp {
       const id = Number(slot.dataset.pit) as PitId;
       slot.classList.remove('winking');
       const img = slot.querySelector('img') as HTMLImageElement | null;
-      if (img) img.src = PITS[id].mascotSprites.idle;
+      if (img) img.src = this.getPickerRestSrc(id);
     });
     this.popupLayer.innerHTML = '';
+    this.firstFlickLayer.classList.add('hidden');
     this.arena.clearEffects();
   }
 
   private returnToHome(): void {
     sdk.gameplayStop();
-    this.closeLobby();
     this.clearTransientUI();
     this.drawerOverlay.classList.add('hidden');
     this.settingsOverlay.classList.add('hidden');
@@ -740,6 +693,7 @@ class BishBashBoomApp {
     this.input.clearGrab();
     this.mascotFx.clear();
     this.sim.phase = 'idle';
+    this.sim.awaitingFirstFlick = false;
     this.sim.diagonalsOpen = false;
     this.sim.ffaWarningSeconds = 0;
     this.sim.events = [];
@@ -751,25 +705,32 @@ class BishBashBoomApp {
     this.spawnTitleShowcaseBalls();
     this.refreshHomeMetaUI();
     this.startOverlay.classList.remove('hidden');
+    this.updateMetaBarVisibility();
   }
 
   private makeMatchConfig(mode: MatchConfig['mode']): MatchConfig {
-    const humanPitId = this.meta.profile.selectedPit;
     if (mode === 'daily') {
       const dateStr = getTodayDateString();
       const seed = hashStringToSeed(`BISH_BASH_BOOM_${dateStr}`);
-      return { seed, isDaily: true, dailyDateStr: dateStr, humanPitId, mode, twist: ROUND_TWISTS[0] };
+      return { seed, isDaily: true, dailyDateStr: dateStr, humanPitId: 2, mode, twist: ROUND_TWISTS[0] };
     }
+    // Solo Play always starts as Green (Pit 2) to match the Solo Play card!
+    const humanPitId: PitId = mode === 'solo' ? 2 : (Math.floor(Math.random() * 4) as PitId);
     const seed = Math.floor(Math.random() * 0xffffffff);
-    return { seed, isDaily: false, humanPitId, mode, twist: ROUND_TWISTS[0] };
+    const twist =
+      mode === 'multiplayer'
+        ? ROUND_TWISTS[1 + Math.floor(Math.random() * (ROUND_TWISTS.length - 1))]
+        : ROUND_TWISTS[0];
+    return { seed, isDaily: false, humanPitId, mode, twist };
   }
 
   private startNewMatch(config: MatchConfig): void {
+    this.hasEnteredMatch = true;
     this.activeMode = config.mode;
     this.startOverlay.classList.add('hidden');
-    this.lobbyOverlay.classList.add('hidden');
     this.drawerOverlay.classList.add('hidden');
     this.resultsOverlay.classList.add('hidden');
+    this.metaTopBarEl.classList.add('hidden');
     this.hudEl.classList.remove('hidden');
     this.pitHudLayer.classList.remove('hidden');
     this.centerHubEl.classList.remove('hidden');
@@ -804,13 +765,14 @@ class BishBashBoomApp {
 
     this.input.clearGrab();
     this.bots.reset();
-    this.sim.startMatch(config);
+    this.sim.startMatch(config, !this.seenFirstFlick);
     this.sfx.setBgmMode('play');
     sdk.gameplayStart();
   }
 
   private triggerSpotlightTeach(worldX: number, worldZ: number, title: string, body: string): void {
     this.input.clearGrab();
+    this.input.hideCustomCursor();
     if (!this.pausedForTeach && !this.pausedForSettings) {
       this.pauseStartedAt = performance.now();
     }
@@ -836,13 +798,15 @@ class BishBashBoomApp {
     opts: { isNum?: boolean; hold?: boolean; durationMs?: number } = {}
   ): void {
     if (this.burstTimeout !== null) window.clearTimeout(this.burstTimeout);
+    // Reset class + force reflow BEFORE applying active class so consecutive bursts (BISH -> BASH -> BOOM) ALWAYS animate!
+    this.centerBurstEl.className = 'center-burst hidden';
+    void this.centerBurstEl.offsetWidth;
     this.centerBurstEl.textContent = text;
     this.centerBurstEl.style.color = color;
     this.centerBurstEl.className = `center-burst${opts.isNum ? ' countdown-num' : ''}${
       opts.hold ? ' hold' : ''
     }`;
-    void this.centerBurstEl.offsetWidth;
-    const ms = opts.durationMs ?? (opts.hold ? 1750 : 600);
+    const ms = opts.durationMs ?? (opts.hold ? 1750 : 560);
     this.burstTimeout = window.setTimeout(() => {
       this.centerBurstEl.classList.add('hidden');
     }, ms);
@@ -875,7 +839,11 @@ class BishBashBoomApp {
   }
 
   private setMascotMoodOverride(pitId: PitId, mood: MascotMood, durationMs: number): void {
-    this.pitMoodOverrides[pitId] = { mood, until: performance.now() + durationMs };
+    const now = performance.now();
+    const cur = this.pitMoodOverrides[pitId];
+    // Never let a lower-priority panic/smug/overflow override interrupt an active bomb soot blast!
+    if (cur.mood === 'soot' && now < cur.until && mood !== 'soot') return;
+    this.pitMoodOverrides[pitId] = { mood, until: now + durationMs };
   }
 
   private spawnScorePopup(
@@ -905,27 +873,14 @@ class BishBashBoomApp {
       switch (ev.type) {
         case 'intro_step':
           if (ev.step === 'boingers') {
-            this.fireCenterBurst('BRAWLERS READY!', '#ffe033', { durationMs: 740 });
-            this.flashCenterHub('🥊', 'READY!', '#ffe033', 750);
+            this.fireCenterBurst('BISH!', '#00c8ff', { durationMs: 540 });
+            this.flashCenterHub('⚡', this.sim.config.twist.label, '#ffe033', 900);
             this.sfx.playChunkyClick(0.95);
           } else if (ev.step === 'balls') {
-            this.fireCenterBurst('BALLS READY!', '#00b4ff', { durationMs: 740 });
-            this.flashCenterHub('🔵', 'DROP!', '#00b4ff', 750);
-            this.sfx.playChunkyClick(1.05);
-          } else if (ev.step === 'count_3') {
-            this.fireCenterBurst('3', '#ffffff', { isNum: true, durationMs: 560 });
-            this.flashCenterHub('⏱', '3', '#ffffff', 560);
-            this.sfx.playChunkyClick(1.0);
-          } else if (ev.step === 'count_2') {
-            this.fireCenterBurst('2', '#ffe033', { isNum: true, durationMs: 560 });
-            this.flashCenterHub('⏱', '2', '#ffe033', 560);
-            this.sfx.playChunkyClick(1.12);
-          } else if (ev.step === 'count_1') {
-            this.fireCenterBurst('1', '#ff5263', { isNum: true, durationMs: 560 });
-            this.flashCenterHub('⏱', '1', '#ff5263', 560);
-            this.sfx.playChunkyClick(1.25);
+            this.fireCenterBurst('BASH!', '#ffe033', { durationMs: 540 });
+            this.sfx.playChunkyClick(1.1);
           } else {
-            this.fireCenterBurst('BOOM!', '#72e014', { durationMs: 720 });
+            this.fireCenterBurst('BOOM!', '#72e014', { durationMs: 680 });
             this.flashCenterHub('🔥', 'GO!', '#72e014', 750);
             this.sfx.playBannerStinger('brawl');
             this.arena.triggerShake(0.38);
@@ -1111,7 +1066,6 @@ class BishBashBoomApp {
         (b) => b.pitId === pitId && b.state !== 'flying' && b.kind === 'bomb'
       );
       const danger = load >= MAX_PIT_CAPACITY - 3;
-      el.classList.toggle('danger', danger);
 
       let mood: MascotMood = 'idle';
       const ov = this.pitMoodOverrides[i];
@@ -1123,11 +1077,15 @@ class BishBashBoomApp {
         mood = 'smug';
       }
 
+      el.classList.toggle('danger', danger && mood === 'panic');
+
       if (mood === 'panic' && this.pitCurrentMood[i] !== 'panic') {
         this.pitEyeNextAt[i] = Math.min(this.pitEyeNextAt[i], nowMs + 320);
       }
 
-      const altSrc = PITS[pitId].mascotAltSprites?.[mood];
+      // On Green (pit 2), idle-alt is the Home Hub select wink (finger-gun), so skip in-game idle swap
+      const altSrc =
+        pitId === 2 && mood === 'idle' ? undefined : PITS[pitId].mascotAltSprites?.[mood];
       let useAlt = false;
       if (altSrc) {
         if (nowMs >= this.pitEyeNextAt[i]) {
@@ -1242,6 +1200,7 @@ class BishBashBoomApp {
       .join('');
 
     this.resultsOverlay.classList.remove('hidden');
+    this.updateMetaBarVisibility();
   }
 
   private checkFirstBombInHumanPit(): void {
@@ -1275,7 +1234,7 @@ class BishBashBoomApp {
           id: col.dataset.podiumId || 'podium',
           x: rect.left + rect.width * 0.5,
           y: rect.top + rect.height * 0.5,
-          radius: (img.offsetWidth || rect.width) * 0.5,
+          radius: (img.offsetHeight || rect.height) * 0.5,
           mood: (col.dataset.podiumMood as MascotMood) || 'idle',
         });
       });
@@ -1292,12 +1251,69 @@ class BishBashBoomApp {
           id: `pit-${i}`,
           x: rect.left + rect.width * 0.5,
           y: rect.top + rect.height * 0.5,
-          radius: (img.offsetWidth || rect.width) * 0.5,
+          radius: (img.offsetHeight || rect.height) * 0.5,
           mood: this.pitCurrentMood[i],
         });
       }
     }
     return anchors;
+  }
+
+  private updateOnboardingCue(): void {
+    if (this.sim.phase === 'idle' || this.sim.phase === 'finished') {
+      this.firstFlickLayer.classList.add('hidden');
+      return;
+    }
+    const humanId = this.sim.humanPitId;
+    const humanCfg = PITS[humanId];
+
+    // Real In-Game Interactive First-Flick Hand (stepped cleanly off ball, landing inside target trampoline!)
+    if (this.sim.awaitingFirstFlick && !this.pausedForSettings && !this.pausedForTeach) {
+      const ball = this.sim.balls.find(
+        (b) => b.pitId === humanId && b.state === 'in_pit' && b.targetPit !== null
+      );
+      if (ball && ball.targetPit !== null) {
+        const toCfg = PITS[ball.targetPit];
+        // Detached from the ball's bob/drift: rock-steady line centred along the pit-to-pit lane!
+        const fromPt = this.arena.projectWorldToScreen(humanCfg.x, 0.7, humanCfg.z);
+        const toPt = this.arena.projectWorldToScreen(toCfg.x, 0.7, toCfg.z);
+        const dx = toPt.x - fromPt.x;
+        const dy = toPt.y - fromPt.y;
+        const dist = Math.hypot(dx, dy) || 1;
+        const ux = dx / dist;
+        const uy = dy / dist;
+
+        // Step cleanly off the start pit centre (+44px) and land clearly inside the target trampoline zone (-18px)
+        const startX = fromPt.x + ux * 44;
+        const startY = fromPt.y + uy * 44;
+        const endX = toPt.x - ux * 18;
+        const endY = toPt.y - uy * 18;
+
+        this.firstFlickLine.setAttribute('x1', String(startX));
+        this.firstFlickLine.setAttribute('y1', String(startY));
+        this.firstFlickLine.setAttribute('x2', String(endX));
+        this.firstFlickLine.setAttribute('y2', String(endY));
+        this.firstFlickLine.setAttribute('stroke', toCfg.hex);
+
+        const phase = (performance.now() % 1350) / 1350;
+        const t = phase < 0.7 ? phase / 0.7 : 1;
+        const ease = 1 - Math.pow(1 - t, 2);
+        const hx = fromPt.x + (endX - fromPt.x) * ease;
+        const hy = fromPt.y + (endY - fromPt.y) * ease;
+        this.firstFlickHand.style.left = `${hx}px`;
+        this.firstFlickHand.style.top = `${hy}px`;
+        this.firstFlickHand.style.opacity = phase > 0.85 ? String((1 - phase) / 0.15) : '1';
+        this.firstFlickLayer.classList.remove('hidden');
+      } else {
+        this.firstFlickLayer.classList.add('hidden');
+      }
+    } else {
+      if (!this.seenFirstFlick && this.sim.phase === 'intro_boingers') {
+        this.seenFirstFlick = true;
+        sdk.writeStorage(TEACH_FLICK_KEY, '1');
+      }
+      this.firstFlickLayer.classList.add('hidden');
+    }
   }
 
   private loop = (now: number): void => {
@@ -1315,10 +1331,12 @@ class BishBashBoomApp {
     const isPaused = this.pausedForTeach || this.pausedForSettings;
     if (!isPaused) {
       this.sim.step(dt);
-      this.bots.update(this.sim, dt);
+      const diff = Math.min(1, this.meta.profile.trophies / 1200);
+      this.bots.update(this.sim, dt, diff);
       this.handleEvents(this.sim.drainEvents());
       this.input.validateGrab();
       this.checkFirstBombInHumanPit();
+      this.updateOnboardingCue();
     }
     this.arena.sync(this.sim, isPaused ? 0 : dt);
 

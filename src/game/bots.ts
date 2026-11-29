@@ -13,8 +13,9 @@ export class BotController {
     this.cooldowns = { 0: 1.15, 1: 1.35, 2: 1.22, 3: 1.1 };
   }
 
-  public update(sim: BrawlSimulation, dt: number): void {
-    if (!sim.isPlayable()) return;
+  public update(sim: BrawlSimulation, dt: number, difficulty = 0.25): void {
+    if (!sim.isPlayable() || sim.awaitingFirstFlick) return;
+    const diff = Math.max(0, Math.min(1, difficulty));
 
     for (const cfg of PITS) {
       if (cfg.id === sim.humanPitId) continue;
@@ -27,33 +28,35 @@ export class BotController {
 
       const pitBalls = sim.balls.filter((b) => b.pitId === pitId && b.state === 'in_pit');
       if (pitBalls.length === 0) {
-        this.cooldowns[pitId] = 0.5;
+        this.cooldowns[pitId] = 0.45;
         continue;
       }
 
-      const decision = this.pickMove(sim, pitId, pitBalls);
+      const decision = this.pickMove(sim, pitId, pitBalls, diff);
       if (decision) {
         sim.launchBall(decision.ball.id, pitId, decision.target);
       }
 
-      // Competitive sweet-spot bot pacing (tight, sweaty matches right to the buzzer!)
-      const phaseSpeed = sim.phase === 'frenzy' ? 0.8 : sim.phase === 'ffa1' ? 0.88 : 1.0;
+      // Scale bot speed smoothly with League difficulty (0=Bronze approachable -> 1=Legend sweaty!)
+      const diffScale = 1.0 - diff * 0.34;
+      const phaseSpeed = sim.phase === 'frenzy' ? 0.78 : sim.phase === 'ffa1' ? 0.86 : 1.0;
       const baseDelay =
         cfg.personality === 'chaos'
-          ? sim.rng.range(1.18, 1.85)
+          ? sim.rng.range(1.08, 1.68)
           : cfg.personality === 'sniper'
-            ? sim.rng.range(1.28, 1.95)
-            : sim.rng.range(1.22, 1.9);
+            ? sim.rng.range(1.16, 1.78)
+            : sim.rng.range(1.12, 1.72);
 
-      const panicBoost = pitBalls.length >= 9 ? 0.82 : 1.0;
-      this.cooldowns[pitId] = baseDelay * phaseSpeed * panicBoost;
+      const panicBoost = pitBalls.length >= 9 ? 0.8 : 1.0;
+      this.cooldowns[pitId] = baseDelay * diffScale * phaseSpeed * panicBoost;
     }
   }
 
   private pickMove(
     sim: BrawlSimulation,
     pitId: PitId,
-    balls: BallEntity[]
+    balls: BallEntity[],
+    diff: number
   ): { ball: BallEntity; target: PitId } | null {
     const validTargets = getValidTargets(pitId, sim.diagonalsOpen);
     const personality = PITS[pitId].personality;
@@ -66,14 +69,20 @@ export class BotController {
           ? validTargets.filter((t) => t !== bomb.lastSenderPit)
           : validTargets;
       if (allowed.length > 0) {
-        const target = this.pickLeaderOrRandom(sim, allowed, personality === 'bully' ? 0.8 : 0.45);
+        const target = this.pickLeaderOrRandom(sim, allowed, personality === 'bully' ? 0.85 : 0.55);
         return { ball: bomb, target };
       }
     }
 
-    // 2. Realistic human-like occasional mis-flicks (targets a NON-matching pit so bot streaks
-    // actually break like real human players instead of snowballing to ×6 all match!)
-    const missChance = personality === 'bully' ? 0.28 : personality === 'chaos' ? 0.3 : 0.22;
+    // 2. Prioritize Golden 2x balls!
+    const golden = balls.find((b) => b.kind === 'golden');
+    if (golden) {
+      return { ball: golden, target: this.pickLeaderOrRandom(sim, validTargets, 0.5) };
+    }
+
+    // 3. Human-like occasional mis-flicks that tighten as you climb leagues
+    const baseMiss = personality === 'bully' ? 0.22 : personality === 'chaos' ? 0.24 : 0.16;
+    const missChance = baseMiss * (1.0 - diff * 0.65);
     if (sim.rng.next() < missChance) {
       const chosen = sim.rng.pick(balls);
       const wrongTargets = validTargets.filter((t) => t !== chosen.targetPit);

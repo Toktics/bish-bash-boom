@@ -89,6 +89,25 @@ export class PlatformSDK {
     }
   }
 
+  public async commercialBreak(): Promise<void> {
+    try {
+      if (window.PokiSDK?.commercialBreak) {
+        await window.PokiSDK.commercialBreak();
+        return;
+      }
+      if (window.CrazyGames?.SDK?.ad?.requestAd) {
+        await new Promise<void>((resolve) => {
+          window.CrazyGames!.SDK!.ad!.requestAd!('midgame', {
+            adFinished: () => resolve(),
+            adError: () => resolve(),
+          });
+        });
+      }
+    } catch {
+      // Safe local/ad-blocker fallback
+    }
+  }
+
   public async requestRewardedAd(): Promise<boolean> {
     try {
       if (window.PokiSDK?.rewardedBreak) {

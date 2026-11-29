@@ -7,6 +7,7 @@
     <script src="https://game-cdn.poki.com/scripts/v2/poki-sdk.js"></script>
     <link rel="icon" type="image/png" href="./favicon.png" />
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <link rel="preload" as="image" href="./skull.webp" />
     <style>
       html, body { background: #0c1b4a; color: #f3f7ff; margin: 0; overflow: hidden; }
       .hidden { display: none !important; }
@@ -124,19 +125,8 @@
           <!-- Glossy cartoon bomb sphere -->
           <circle cx="70" cy="84" r="44" fill="url(#bombBodyGrad)" stroke="#09122e" stroke-width="5.5"/>
           <ellipse cx="52" cy="64" rx="12" ry="7" transform="rotate(-32 52 64)" fill="rgba(255,255,255,0.28)"/>
-          <!-- Cheeky Angry-Brow Logo Skull (1:1 Aligned with Logo & In-Game 3D Bomb!) -->
-          <g transform="translate(70 86)">
-            <path d="M -18 -4 A 20 20 0 1 1 18 -4 L 13 13 Q 0 20 -13 13 Z" fill="#ffffff" stroke="#09122e" stroke-width="3" stroke-linejoin="round"/>
-            <!-- Angry tilted cartoon eyes -->
-            <path d="M -12.5 -7 L -3 -2 Q -6.5 4 -12.5 -0.5 Z" fill="#141824"/>
-            <path d="M 12.5 -7 L 3 -2 Q 6.5 4 12.5 -0.5 Z" fill="#141824"/>
-            <!-- Tiny triangular nose -->
-            <path d="M 0 2 L -2.8 6.5 L 2.8 6.5 Z" fill="#141824"/>
-            <!-- 3 crisp tooth notches -->
-            <rect x="-6.6" y="10.2" width="2.7" height="6" rx="1" fill="#141824"/>
-            <rect x="-1.35" y="10.8" width="2.7" height="6.4" rx="1" fill="#141824"/>
-            <rect x="3.9" y="10.2" width="2.7" height="6" rx="1" fill="#141824"/>
-          </g>
+          <!-- Official Bish Bash Boom! Skull (1:1 Aligned with Logo & In-Game 3D Bomb!) -->
+          <image href="./skull.webp" x="42" y="57" width="56" height="56" preserveAspectRatio="xMidYMid meet" />
           <!-- Positioning wrapper (NEVER animated with CSS transform so iOS Safari keeps exact tip position!) -->
           <g id="boot-spark" transform="translate(114 48)">
             <g class="boot-spark-inner">

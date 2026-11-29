@@ -349,8 +349,8 @@ class BishBashBoomApp {
       const clamped = Math.max(0, Math.min(1, p));
       if (barFill) barFill.style.width = `${Math.round(8 + clamped * 92)}%`;
       if (fusePath) {
-        // Burn cleanly from tip (100) back to cap (0)
-        fusePath.style.strokeDashoffset = String(-clamped * 100);
+        // Positive dashoffset shrinks the visible rope cleanly from outer tip (100) back to brass cap (0) with zero stub!
+        fusePath.style.strokeDashoffset = String(clamped * 100);
         if (totalLen > 0) {
           const pt = fusePath.getPointAtLength(totalLen * (1 - clamped));
           if (sparkEl) {
@@ -364,6 +364,7 @@ class BishBashBoomApp {
 
     // Wait for fonts + core home images (with hard failsafe so slow networks never hang)
     const coreImgs = [
+      './skull.webp',
       './logo.webp',
       './coin.webp',
       './char-green-smug.webp?v=3',

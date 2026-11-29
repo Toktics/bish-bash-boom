@@ -131,74 +131,41 @@ export function createBombTexture(): THREE.CanvasTexture {
   c.height = 256;
   const ctx = c.getContext('2d')!;
 
-  ctx.fillStyle = '#1b202e';
-  ctx.fillRect(0, 0, 512, 256);
+  const paintBase = () => {
+    ctx.fillStyle = '#1b202e';
+    ctx.fillRect(0, 0, 512, 256);
 
-  // Subtle molded toy seam
-  ctx.strokeStyle = '#0e111a';
-  ctx.lineWidth = 5;
-  ctx.beginPath();
-  ctx.moveTo(0, 128);
-  ctx.lineTo(512, 128);
-  ctx.stroke();
-
-  // Crisp cheeky white cartoon skull (matching the Bish Bash Boom! logo!)
-  // Drawn on 4 sides + top-facing hemisphere so it reads clearly from straight above
-  const drawLogoSkull = (cx: number, cy: number, s: number) => {
-    ctx.save();
-    ctx.translate(cx, cy);
-
-    // Cranium + jaw silhouette
-    ctx.fillStyle = '#ffffff';
+    // Subtle molded toy seam
+    ctx.strokeStyle = '#0e111a';
+    ctx.lineWidth = 5;
     ctx.beginPath();
-    ctx.arc(0, -s * 0.14, s * 0.68, Math.PI * 0.85, Math.PI * 2.15);
-    ctx.lineTo(s * 0.44, s * 0.48);
-    ctx.quadraticCurveTo(0, s * 0.68, -s * 0.44, s * 0.48);
-    ctx.closePath();
-    ctx.fill();
-
-    // Angry tilted cartoon eyes (matching logo attitude)
-    ctx.fillStyle = '#141824';
-    ctx.beginPath();
-    ctx.moveTo(-s * 0.42, -s * 0.24);
-    ctx.lineTo(-s * 0.1, -s * 0.08);
-    ctx.quadraticCurveTo(-s * 0.22, s * 0.12, -s * 0.42, -s * 0.02);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.moveTo(s * 0.42, -s * 0.24);
-    ctx.lineTo(s * 0.1, -s * 0.08);
-    ctx.quadraticCurveTo(s * 0.22, s * 0.12, s * 0.42, -s * 0.02);
-    ctx.closePath();
-    ctx.fill();
-
-    // Tiny triangular nose
-    ctx.beginPath();
-    ctx.moveTo(0, s * 0.06);
-    ctx.lineTo(-s * 0.09, s * 0.2);
-    ctx.lineTo(s * 0.09, s * 0.2);
-    ctx.closePath();
-    ctx.fill();
-
-    // Teeth notches
-    ctx.fillRect(-s * 0.22, s * 0.34, s * 0.09, s * 0.2);
-    ctx.fillRect(-s * 0.045, s * 0.36, s * 0.09, s * 0.22);
-    ctx.fillRect(s * 0.13, s * 0.34, s * 0.09, s * 0.2);
-
-    ctx.restore();
+    ctx.moveTo(0, 128);
+    ctx.lineTo(512, 128);
+    ctx.stroke();
   };
 
-  // Draw cheeky white cartoon skull on 4 equatorial sides so as the bomb rolls naturally in 3D,
-  // you always see a skull tumbling across the glossy dark sphere!
-  for (const frac of [0.125, 0.375, 0.625, 0.875]) {
-    drawLogoSkull(512 * frac, 128, 38);
-  }
+  paintBase();
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
+
+  // Stamp the official high-res Bish Bash Boom! logo skull on all 4 equatorial sides
+  // so Logo, Loader Bomb, and In-Game 3D Bomb are 100% identical!
+  const skullImg = new Image();
+  skullImg.onload = () => {
+    paintBase();
+    const size = 86;
+    for (const frac of [0.125, 0.375, 0.625, 0.875]) {
+      const cx = 512 * frac;
+      ctx.drawImage(skullImg, cx - size * 0.5, 128 - size * 0.5, size, size);
+    }
+    tex.needsUpdate = true;
+  };
+  skullImg.src = './skull.webp';
+
+  tex.needsUpdate = true;
   return tex;
 }
 

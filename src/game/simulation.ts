@@ -79,6 +79,7 @@ export class BrawlSimulation {
       bombsTaken: 0,
       overflows: 0,
       stunTimer: 0,
+      throwCooldown: 0,
       rimFlash: 0,
       rimFlashColour: p.hex,
       rimRecoil: 0,
@@ -157,6 +158,7 @@ export class BrawlSimulation {
 
     for (const p of this.players) {
       if (p.stunTimer > 0) p.stunTimer = Math.max(0, p.stunTimer - clampedDt);
+      if (p.throwCooldown > 0) p.throwCooldown = Math.max(0, p.throwCooldown - clampedDt);
       if (p.rimFlash > 0) p.rimFlash = Math.max(0, p.rimFlash - clampedDt * 2.2);
       if (p.rimRecoil > 0) p.rimRecoil = Math.max(0, p.rimRecoil - clampedDt * 5.5);
     }
@@ -401,7 +403,7 @@ export class BrawlSimulation {
     if (fromPit === toPit) return false;
 
     const player = this.players[fromPit];
-    if (player.stunTimer > 0) return false;
+    if (player.stunTimer > 0 || player.throwCooldown > 0) return false;
 
     const isDiag = isDiagonalPair(fromPit, toPit);
     if (isDiag && !this.diagonalsOpen) return false;
@@ -438,6 +440,7 @@ export class BrawlSimulation {
     }
 
     player.rimRecoil = 0.75;
+    player.throwCooldown = 0.14;
     if (this.grabbedBallId === ball.id) {
       this.grabbedBallId = null;
     }

@@ -7,11 +7,12 @@
 declare global {
   interface Window {
     PokiSDK?: {
+      init?: () => Promise<void>;
       gameLoadingFinished?: () => void;
       gameplayStart?: () => void;
       gameplayStop?: () => void;
-      rewardedBreak?: () => Promise<boolean>;
-      commercialBreak?: () => Promise<void>;
+      rewardedBreak?: (onStart?: () => void) => Promise<boolean>;
+      commercialBreak?: (onStart?: () => void) => Promise<void>;
       shareableURL?: (params: Record<string, string>) => Promise<string>;
       getURLParam?: (name: string) => string | null;
     };
@@ -39,6 +40,25 @@ declare global {
 export class PlatformSDK {
   private gameplayActive = false;
   private loadingFinishedSent = false;
+  private initStarted = false;
+
+  /**
+   * Poki SDK v2 mandatory async init with fail-safe timeout so offline/adblock builds still boot cleanly.
+   */
+  public async init(): Promise<void> {
+    if (this.initStarted) return;
+    this.initStarted = true;
+    try {
+      if (window.PokiSDK?.init) {
+        await Promise.race([
+          window.PokiSDK.init().catch(() => {}),
+          new Promise<void>((resolve) => window.setTimeout(resolve, 2500)),
+        ]);
+      }
+    } catch {
+      // Safe local / ad-blocker fallback
+    }
+  }
 
   public gameLoadingFinished(): void {
     if (this.loadingFinishedSent) return;
@@ -102,6 +122,7 @@ export class PlatformSDK {
   }
 
   public async commercialBreak(): Promise<void> {
+    this.gameplayStop();
     try {
       if (window.PokiSDK?.commercialBreak) {
         await window.PokiSDK.commercialBreak();
@@ -121,6 +142,7 @@ export class PlatformSDK {
   }
 
   public async requestRewardedAd(): Promise<boolean> {
+    this.gameplayStop();
     try {
       if (window.PokiSDK?.rewardedBreak) {
         return await window.PokiSDK.rewardedBreak();

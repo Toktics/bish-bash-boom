@@ -2135,14 +2135,39 @@ canvas.custom-cursor-active {
 }
 
 .reward-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   padding: 6px 16px;
   border-radius: 999px;
   background: var(--panel);
   border: 3px solid var(--gold);
-  font-family: 'Fredoka', sans-serif;
-  font-size: 18px;
+  font-family: var(--display-font);
+  font-size: 20px;
+  letter-spacing: 0.04em;
   color: var(--gold);
-  box-shadow: 0 4px 0 var(--ink);
+  -webkit-text-stroke: 2px #09122e;
+  paint-order: stroke fill;
+}
+
+.chip-svg {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+}
+
+.btn-play-svg {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  vertical-align: middle;
+  margin-right: 6px;
+}
+
+.mode-btn .mode-title {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .reward-chip.rankup {
@@ -2209,9 +2234,26 @@ canvas.custom-cursor-active {
 .pillar-col.rank-4 .pillar-block { min-height: 90px; }
 
 .pillar-medal {
-  font-size: 22px;
-  margin-bottom: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  padding: 3px 10px 1px;
+  border-radius: 999px;
+  border: 2.5px solid #09122e;
+  font-family: var(--display-font);
+  font-size: 14px;
+  letter-spacing: 0.05em;
+  color: #ffffff;
+  -webkit-text-stroke: 2px #09122e;
+  paint-order: stroke fill;
+  margin-bottom: 4px;
 }
+
+.pillar-medal.rank-badge-1 { background: linear-gradient(180deg, #ffe838, #f59c00); }
+.pillar-medal.rank-badge-2 { background: linear-gradient(180deg, #e2eeff, #8ea5cc); }
+.pillar-medal.rank-badge-3 { background: linear-gradient(180deg, #f2a86b, #b85c24); }
+.pillar-medal.rank-badge-4 { background: linear-gradient(180deg, #52648f, #2b3859); }
 
 .pillar-name {
   font-size: 12px;

@@ -112,6 +112,8 @@ export interface PlayerState {
   overflows: number;
   /** Brief stun after overflow or bomb hit */
   stunTimer: number;
+  /** Fair universal throw cadence (0.14s) so desktop & mobile share the same max APM ceiling */
+  throwCooldown: number;
   /** Visual flash timer for pit rim */
   rimFlash: number;
   rimFlashColour: string;

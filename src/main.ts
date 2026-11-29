@@ -333,9 +333,11 @@ class BishBashBoomApp {
       targetProgress = Math.max(targetProgress, 0.92);
     });
 
+    const sdkInitPromise = sdk.init();
+
     const failsafe = new Promise<void>((resolve) => window.setTimeout(resolve, 3500));
 
-    Promise.race([Promise.all([...imgPromises, fontPromise]), failsafe]).then(() => {
+    Promise.race([Promise.all([...imgPromises, fontPromise, sdkInitPromise]), failsafe]).then(() => {
       targetProgress = 1;
       assetsReady = true;
     });
@@ -641,6 +643,7 @@ class BishBashBoomApp {
         this.pausedForSettings = true;
         this.input.clearGrab();
         this.input.hideCustomCursor();
+        sdk.gameplayStop();
       }
       document.getElementById('btn-settings-menu')!.classList.toggle('hidden', !inActiveMatch);
       this.refreshSettingsUI();
@@ -648,9 +651,13 @@ class BishBashBoomApp {
     };
     const closeSettings = () => {
       this.settingsOverlay.classList.add('hidden');
+      const wasPaused = this.pausedForSettings;
       this.pausedForSettings = false;
       this.shiftTimersAfterPause();
       this.lastFrameTime = performance.now();
+      if (wasPaused && this.sim.phase !== 'idle' && this.sim.phase !== 'finished') {
+        sdk.gameplayStart();
+      }
     };
     document.getElementById('home-settings-btn')!.addEventListener('click', openSettings);
     document.getElementById('hud-settings-btn')!.addEventListener('click', openSettings);
@@ -1424,10 +1431,11 @@ class BishBashBoomApp {
     }
     const totalCoins = r.doubled ? r.baseCoins * 2 : r.baseCoins;
     const tSign = r.trophyDelta >= 0 ? `+${r.trophyDelta}` : `${r.trophyDelta}`;
+    const trophySvg = `<svg class="chip-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v5a6 6 0 0 1-12 0V4z" fill="#ffe033" stroke="#09122e" stroke-width="2.2" stroke-linejoin="round"/><path d="M6 6H3v2a3 3 0 0 0 3 3M18 6h3v2a3 3 0 0 1-3 3M12 15v4M8 19h8" fill="none" stroke="#ffe033" stroke-width="2.2" stroke-linecap="round"/></svg>`;
     ribbon.innerHTML = `
-      <span class="reward-chip">+${totalCoins} 🪙</span>
-      <span class="reward-chip">${tSign} 🏆</span>
-      ${r.rankUpTo ? `<span class="reward-chip rankup">${r.rankUpTo.icon} RANK UP: ${r.rankUpTo.name}!</span>` : ''}
+      <span class="reward-chip"><img class="coin-img small" src="./coin.webp" alt="" /><span>+${totalCoins}</span></span>
+      <span class="reward-chip">${trophySvg}<span>${tSign}</span></span>
+      ${r.rankUpTo ? `<span class="reward-chip rankup">RANK UP: ${r.rankUpTo.name}!</span>` : ''}
     `;
   }
 
@@ -1442,12 +1450,12 @@ class BishBashBoomApp {
     const pillarsEl = document.getElementById('podium-pillars')!;
 
     if (humanRank.rank === 1) {
-      headline.textContent = '🏆 BISH BASH CHAMPION!';
+      headline.textContent = 'BISH BASH CHAMPION!';
       headline.style.color = '#ffe033';
       this.sfx.playCoinChime();
       sdk.happytime();
     } else if (humanRank.rank === 2) {
-      headline.textContent = '🥈 2ND PLACE!';
+      headline.textContent = '2ND PLACE!';
       headline.style.color = '#e6f0ff';
     } else {
       headline.textContent = `#${humanRank.rank} — REMATCH!`;
@@ -1473,12 +1481,13 @@ class BishBashBoomApp {
 
     const doubleBtn = document.getElementById('btn-double-coins') as HTMLButtonElement;
     doubleBtn.disabled = false;
-    doubleBtn.querySelector('.mode-title')!.textContent = `📺 2× COINS (+${this.lastRewardSummary.baseCoins})`;
+    const playSvg = `<svg class="btn-play-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="4" fill="#ffffff" stroke="#09122e" stroke-width="2.4"/><polygon points="10,8.5 16.5,12 10,15.5" fill="#09122e"/></svg>`;
+    doubleBtn.querySelector('.mode-title')!.innerHTML = `${playSvg}<span>2× COINS (+${this.lastRewardSummary.baseCoins})</span>`;
     this.renderRewardRibbon();
     this.refreshHomeMetaUI();
 
     const visualOrder = [rankings[1], rankings[0], rankings[2], rankings[3]].filter(Boolean);
-    const medals = ['🥇', '🥈', '🥉', '4th'];
+    const rankLabels = ['1ST', '2ND', '3RD', '4TH'];
 
     pillarsEl.innerHTML = visualOrder
       .map((r) => {
@@ -1491,7 +1500,7 @@ class BishBashBoomApp {
             <img class="pillar-mascot" src="${pitCfg.mascotSprites[podiumMood]}" alt="${r.name}" />
           </div>
           <div class="pillar-block">
-            <div class="pillar-medal">${medals[r.rank - 1]}</div>
+            <div class="pillar-medal rank-badge-${r.rank}">${rankLabels[r.rank - 1]}</div>
             <div class="pillar-name">${r.name}</div>
             <div class="pillar-score">${r.finalScore}</div>
             <div class="pillar-pen">${r.ballPenalty > 0 ? `−${r.ballPenalty} left` : 'Clean!'}</div>

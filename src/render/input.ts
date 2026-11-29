@@ -19,6 +19,7 @@ export class BrawlInput {
   private activePointerId: number | null = null;
   private activePointerType: string = 'mouse';
   private grabbedBallId: number | null = null;
+  private hoveredBallId: number | null = null;
   private grabStartWorld = new THREE.Vector3();
   private currentTarget: PitId | null = null;
   private blockedBombTarget: PitId | null = null;
@@ -37,7 +38,66 @@ export class BrawlInput {
     window.addEventListener('pointermove', this.onPointerMove);
     window.addEventListener('pointerup', this.onPointerUp);
     window.addEventListener('pointercancel', this.onPointerUp);
+    window.addEventListener('keydown', this.onKeyDown);
   }
+
+  /**
+   * Desktop Balance Assist: Hover over any ball in your pit (or auto-target a bomb / centre ball)
+   * and tap WASD or Arrow keys to flick it straight toward that neighbour without trackpad fatigue!
+   */
+  private onKeyDown = (e: KeyboardEvent): void => {
+    if (!this.sim.isPlayable()) return;
+    const humanId = this.sim.humanPitId;
+    if (this.sim.players[humanId].stunTimer > 0) return;
+
+    let dx = 0;
+    let dz = 0;
+    switch (e.code) {
+      case 'KeyW':
+      case 'ArrowUp':
+        dz = -1;
+        break;
+      case 'KeyS':
+      case 'ArrowDown':
+        dz = 1;
+        break;
+      case 'KeyA':
+      case 'ArrowLeft':
+        dx = -1;
+        break;
+      case 'KeyD':
+      case 'ArrowRight':
+        dx = 1;
+        break;
+      default:
+        return;
+    }
+
+    e.preventDefault();
+    const candidates = this.sim.balls.filter((b) => this.isBallGrabbable(b, humanId));
+    if (candidates.length === 0) return;
+
+    let ball: BallEntity | undefined =
+      this.hoveredBallId !== null ? candidates.find((b) => b.id === this.hoveredBallId) : undefined;
+    if (!ball) {
+      // Prefer bomb first, then ball closest to pit centre
+      ball =
+        candidates.find((b) => b.kind === 'bomb') ??
+        candidates.sort((a, b) => Math.hypot(a.lx, a.lz) - Math.hypot(b.lx, b.lz))[0];
+    }
+    if (!ball) return;
+
+    if (ball.state === 'dropping') {
+      ball.state = 'in_pit';
+      ball.y = ball.radius;
+      ball.vy = 0;
+    }
+
+    const target = this.resolveTarget(ball, dx, dz, 0.5);
+    if (target !== null) {
+      this.sim.launchBall(ball.id, humanId, target);
+    }
+  };
 
   private preventTouchDefault = (e: TouchEvent): void => {
     if (this.sim.isPlayable()) {
@@ -55,7 +115,8 @@ export class BrawlInput {
 
   private findNearestGrabbableBall(pt: THREE.Vector3, humanId: PitId, isTouch = false): BallEntity | null {
     const humanPit = PITS[humanId];
-    const grabRad = isTouch ? 2.0 : 1.55;
+    // Balanced generous grab on both desktop (1.85) & mobile (2.0)
+    const grabRad = isTouch ? 2.0 : 1.85;
     const distFromPit = Math.hypot(pt.x - humanPit.x, pt.z - humanPit.z);
     if (distFromPit > PIT_RADIUS + grabRad) return null;
 
@@ -192,6 +253,7 @@ export class BrawlInput {
         if (this.grabbedBallId === null) {
           const hoverPt = this.getWorldPoint(e);
           const hovered = hoverPt ? this.findNearestGrabbableBall(hoverPt, humanId) : null;
+          this.hoveredBallId = hovered ? hovered.id : null;
           this.arena.setHoverBall(hovered);
           this.cursorEl.classList.toggle('locked', hovered !== null && hovered.kind !== 'bomb');
           this.cursorEl.classList.toggle('bomb-lock', hovered !== null && hovered.kind === 'bomb');
@@ -237,8 +299,8 @@ export class BrawlInput {
       }
     }
 
-    // Touch flicks fire faster (0.55 world units) than mouse (0.88) for buttery mobile responsiveness!
-    const instantDist = this.activePointerType === 'touch' ? 0.55 : 0.88;
+    // Equalised ultra-snappy flick threshold on BOTH desktop (0.52) and mobile (0.55) for cross-play parity!
+    const instantDist = this.activePointerType === 'touch' ? 0.55 : 0.52;
     const instantTarget = this.resolveTarget(ball, dx, dz, instantDist);
     if (instantTarget !== null) {
       if (this.sim.launchBall(ball.id, humanId, instantTarget)) {

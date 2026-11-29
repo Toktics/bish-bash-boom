@@ -612,9 +612,8 @@ export class BrawlSimulation {
         colour: '#a8d8ff',
       });
     } else {
-      // Wrong-colour dump penalty: -20 points + full streak reset so blind spamming can NEVER beat aiming!
+      // Wrong-colour dump: 0 points (no negative deduction) + streak reset to ×1 so aiming always beats spamming!
       thrower.sabotages++;
-      thrower.score = Math.max(0, thrower.score - 20);
       thrower.streak = 0;
       thrower.multiplier = 1;
       this.events.push({
@@ -622,9 +621,9 @@ export class BrawlSimulation {
         pitId: thrower.pitId,
         worldX: wx,
         worldZ: wz,
-        text: '-20',
-        subtext: 'WRONG PIT!',
-        colour: '#ff4759',
+        text: 'MISS!',
+        subtext: 'STREAK RESET',
+        colour: '#ff6b6b',
       });
     }
 

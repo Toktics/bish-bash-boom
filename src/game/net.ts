@@ -277,12 +277,14 @@ export class MultiplayerClient {
 
     if (isHost) {
       // Host always takes Green (Seat 2) first, then assigns joining peers to 0, 1, 3
+      // Wait patiently with NO forced countdown — Host clicks START MATCH whenever friends are ready!
       this.state.seats = [null, null, net.id, null];
       this.state.mySeat = 2;
-      this.startLobbyCountdown();
+      this.state.countdown = -1;
       this.broadcastRoster();
     } else {
       this.state.seats = [null, null, null, null];
+      this.state.countdown = -1;
     }
     this.emitLobby();
   }
@@ -299,13 +301,6 @@ export class MultiplayerClient {
         if (openSeat !== undefined) {
           this.state.seats[openSeat] = peer.id;
         }
-      }
-      // If room is full (4/4 humans), launch a snappy 3s countdown; otherwise keep waiting comfortably
-      const humanCount = this.state.seats.filter((s) => s !== null).length;
-      if (humanCount >= 4) {
-        this.startLobbyCountdown(3);
-      } else if (this.state.countdown > 0) {
-        this.state.countdown = Math.max(this.state.countdown, 8);
       }
       this.broadcastRoster();
       this.emitLobby();
@@ -344,7 +339,7 @@ export class MultiplayerClient {
             this.state.seats[2] = net.id;
             this.state.mySeat = 2;
           }
-          this.startLobbyCountdown();
+          this.state.countdown = -1;
           this.broadcastRoster();
           this.emitLobby();
         }
@@ -389,30 +384,10 @@ export class MultiplayerClient {
     });
   }
 
-  private startLobbyCountdown(seconds = 15): void {
-    this.clearCountdown();
-    this.state.countdown = seconds;
-    this.countdownTimer = window.setInterval(() => {
-      if (!this.state.isHost || this.state.status !== 'lobby') {
-        this.clearCountdown();
-        return;
-      }
-      this.state.countdown = Math.max(0, this.state.countdown - 1);
-      this.broadcastRoster();
-      this.emitLobby();
-      if (this.state.countdown <= 0) {
-        this.hostStartMatch();
-      }
-    }, 1000);
-  }
-
-  /** Called when Host clicks COPY INVITE so friends have unlimited time to join before Host hits START NOW */
+  /** No-op helper kept for API stability; lobby now waits indefinitely until Host starts */
   public pauseCountdownForFriends(): void {
-    if (!this.state.isHost || this.state.status !== 'lobby') return;
     this.clearCountdown();
     this.state.countdown = -1;
-    this.broadcastRoster();
-    this.emitLobby();
   }
 
   public hostStartMatch(): void {

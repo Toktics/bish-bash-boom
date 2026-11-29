@@ -1158,19 +1158,13 @@ class BishBashBoomApp {
       startBtn.classList.add('hidden');
     } else if (st.status === 'lobby') {
       const humanCount = st.seats.filter((s) => s !== null).length;
-      if (st.countdown < 0) {
-        statusEl.textContent = st.isHost
-          ? `${humanCount}/4 PLAYERS · WAITING FOR FRIENDS`
-          : `${humanCount}/4 PLAYERS · WAITING FOR HOST`;
-      } else {
-        statusEl.textContent = st.isHost
-          ? `${humanCount}/4 PLAYERS · AUTO-START IN ${st.countdown}s`
-          : `${humanCount}/4 PLAYERS · WAITING FOR HOST (${st.countdown}s)`;
-      }
+      statusEl.textContent = st.isHost
+        ? `${humanCount}/4 PLAYERS · SHARE CODE OR TAP START`
+        : `${humanCount}/4 PLAYERS · WAITING FOR HOST`;
       codeEl.textContent = st.roomCode || '----';
       codeBar.classList.remove('hidden');
       startBtn.classList.toggle('hidden', !st.isHost);
-      startBtn.querySelector('.mode-title')!.textContent = 'START NOW';
+      startBtn.querySelector('.mode-title')!.textContent = 'START MATCH';
     } else if (st.status === 'error') {
       statusEl.textContent = st.errorMsg ? `${st.errorMsg.toUpperCase()} — PLAY VS BOTS` : 'OFFLINE — PLAY VS BOTS';
       codeBar.classList.add('hidden');

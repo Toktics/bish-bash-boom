@@ -7,6 +7,7 @@
 declare global {
   interface Window {
     PokiSDK?: {
+      gameLoadingFinished?: () => void;
       gameplayStart?: () => void;
       gameplayStop?: () => void;
       rewardedBreak?: () => Promise<boolean>;
@@ -37,6 +38,17 @@ declare global {
 
 export class PlatformSDK {
   private gameplayActive = false;
+  private loadingFinishedSent = false;
+
+  public gameLoadingFinished(): void {
+    if (this.loadingFinishedSent) return;
+    this.loadingFinishedSent = true;
+    try {
+      window.PokiSDK?.gameLoadingFinished?.();
+    } catch {
+      // Safe local fallback
+    }
+  }
 
   public gameplayStart(): void {
     if (this.gameplayActive) return;

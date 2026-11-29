@@ -1,10 +1,10 @@
-import '@fontsource/luckiest-guy/400.css';
-import '@fontsource/fredoka/600.css';
-import '@fontsource/fredoka/700.css';
-import '@fontsource/outfit/600.css';
-import '@fontsource/outfit/700.css';
-import '@fontsource/outfit/800.css';
-import '@fontsource/outfit/900.css';
+import '@fontsource/luckiest-guy/latin-400.css';
+import '@fontsource/fredoka/latin-600.css';
+import '@fontsource/fredoka/latin-700.css';
+import '@fontsource/outfit/latin-600.css';
+import '@fontsource/outfit/latin-700.css';
+import '@fontsource/outfit/latin-800.css';
+import '@fontsource/outfit/latin-900.css';
 import { SoundFX } from './audio/sfx';
 import { BotController } from './game/bots';
 import {
@@ -57,8 +57,6 @@ class BishBashBoomApp {
   private hubTextEl = document.getElementById('hub-text')!;
   private centerBurstEl = document.getElementById('center-burst')!;
   private teachOverlayEl = document.getElementById('teach-overlay')!;
-  private teachTitleEl = document.getElementById('teach-title')!;
-  private teachBodyEl = document.getElementById('teach-body')!;
   private startOverlay = document.getElementById('start-overlay')!;
   private metaTopBarEl = document.getElementById('meta-top-bar')!;
   private drawerOverlay = document.getElementById('drawer-overlay')!;
@@ -127,6 +125,9 @@ class BishBashBoomApp {
     // Render frame 0 synchronously so there is NEVER a blank WebGL flash before first rAF!
     this.arena.sync(this.sim, 0);
 
+    // Run Poki Bomb-Fuse Loader until fonts + core sprites are decoded, then BOOM-reveal Home!
+    this.runBootLoader();
+
     // Re-align HUD anchors on resize even while paused
     window.addEventListener('resize', () => {
       if (this.sim.phase !== 'idle') {
@@ -135,6 +136,103 @@ class BishBashBoomApp {
     });
 
     requestAnimationFrame(this.loop);
+  }
+
+  private runBootLoader(): void {
+    const loader = document.getElementById('boot-loader');
+    if (!loader) {
+      sdk.gameLoadingFinished();
+      return;
+    }
+
+    const fusePath = document.getElementById('boot-fuse-path') as SVGPathElement | null;
+    const sparkEl = document.getElementById('boot-spark');
+    const barFill = document.getElementById('boot-bar-fill') as HTMLElement | null;
+    const totalLen = fusePath ? fusePath.getTotalLength() : 0;
+
+    let targetProgress = 0.25;
+    let displayProgress = 0.08;
+    let assetsReady = false;
+    const bootStartedAt = performance.now();
+
+    const setFuseVisual = (p: number) => {
+      const clamped = Math.max(0, Math.min(1, p));
+      if (barFill) barFill.style.width = `${Math.round(8 + clamped * 92)}%`;
+      if (fusePath) {
+        // Burn from tip (100) back to cap (0): dashoffset goes 0 -> -100 so remaining rope stays anchored at cap!
+        fusePath.style.strokeDashoffset = String(-clamped * 100);
+        if (sparkEl && totalLen > 0) {
+          const pt = fusePath.getPointAtLength(totalLen * (1 - clamped));
+          sparkEl.setAttribute('transform', `translate(${pt.x.toFixed(1)} ${pt.y.toFixed(1)})`);
+        }
+      }
+    };
+
+    // Wait for fonts + core home images (with hard failsafe so slow networks never hang)
+    const coreImgs = [
+      './logo.webp',
+      './coin.webp',
+      './char-green-smug.webp?v=3',
+      './char-red-idle.webp?v=3',
+      './char-yellow-idle.webp?v=3',
+      './char-green-idle.webp?v=3',
+      './char-blue-idle.webp?v=3',
+    ];
+    let loadedImgs = 0;
+    const imgPromises = coreImgs.map(
+      (src) =>
+        new Promise<void>((resolve) => {
+          const img = new Image();
+          const done = () => {
+            loadedImgs++;
+            targetProgress = Math.max(targetProgress, 0.25 + (loadedImgs / coreImgs.length) * 0.55);
+            resolve();
+          };
+          img.onload = done;
+          img.onerror = done;
+          img.src = src;
+        })
+    );
+
+    const fontPromise = (document.fonts ? document.fonts.ready : Promise.resolve()).then(() => {
+      targetProgress = Math.max(targetProgress, 0.92);
+    });
+
+    const failsafe = new Promise<void>((resolve) => window.setTimeout(resolve, 3500));
+
+    Promise.race([Promise.all([...imgPromises, fontPromise]), failsafe]).then(() => {
+      targetProgress = 1;
+      assetsReady = true;
+    });
+
+    const tickFuse = () => {
+      const elapsed = performance.now() - bootStartedAt;
+      const minBurnDone = elapsed >= 520;
+      const goal = assetsReady && minBurnDone ? 1 : Math.min(targetProgress, 0.92);
+      displayProgress += (goal - displayProgress) * 0.16;
+      if (assetsReady && minBurnDone && displayProgress > 0.96) {
+        displayProgress = 1;
+      }
+      setFuseVisual(displayProgress);
+
+      if (displayProgress >= 1) {
+        // Spark hits the cap -> brief swell -> comic starburst explosion reveal!
+        loader.classList.add('igniting');
+        sdk.gameLoadingFinished();
+        window.setTimeout(() => {
+          loader.classList.add('exploding');
+          window.setTimeout(() => {
+            loader.classList.add('done');
+            window.setTimeout(() => loader.remove(), 300);
+          }, 220);
+        }, 90);
+        return;
+      }
+      requestAnimationFrame(tickFuse);
+    };
+
+    setFuseVisual(displayProgress);
+    requestAnimationFrame(tickFuse);
   }
 
   private preloadMascotSprites(): void {
@@ -770,28 +868,6 @@ class BishBashBoomApp {
     sdk.gameplayStart();
   }
 
-  private triggerSpotlightTeach(worldX: number, worldZ: number, title: string, body: string): void {
-    this.input.clearGrab();
-    this.input.hideCustomCursor();
-    if (!this.pausedForTeach && !this.pausedForSettings) {
-      this.pauseStartedAt = performance.now();
-    }
-    this.pausedForTeach = true;
-    this.teachOpenedAt = performance.now();
-    const pt = this.arena.projectWorldToScreen(worldX, 0.5, worldZ);
-    this.teachOverlayEl.style.setProperty('--spot-x', `${pt.x}px`);
-    this.teachOverlayEl.style.setProperty('--spot-y', `${pt.y}px`);
-    const rawY = pt.y > window.innerHeight * 0.5 ? pt.y - 175 : pt.y + 175;
-    const cardY = Math.min(Math.max(rawY, 96), window.innerHeight - 96);
-    const marginX = Math.min(175, window.innerWidth * 0.45);
-    const cardX = Math.min(Math.max(pt.x, marginX), window.innerWidth - marginX);
-    this.teachOverlayEl.style.setProperty('--card-x', `${cardX}px`);
-    this.teachOverlayEl.style.setProperty('--card-y', `${cardY}px`);
-    this.teachTitleEl.textContent = title;
-    this.teachBodyEl.textContent = body;
-    this.teachOverlayEl.classList.remove('hidden');
-  }
-
   private fireCenterBurst(
     text: string,
     color = '#ffe033',
@@ -905,12 +981,7 @@ class BishBashBoomApp {
             if (!this.seenFfaTeach) {
               this.seenFfaTeach = true;
               sdk.writeStorage(TEACH_FFA_KEY, '1');
-              this.triggerSpotlightTeach(
-                0,
-                0,
-                '⚡ FREE FOR ALL!',
-                'Diagonal lanes are OPEN! Snipe across for big bonus points.'
-              );
+              this.fireCenterBurst('DIAGONALS OPEN!', '#ffe033', { durationMs: 1100 });
             }
           } else if (ev.phase === 'frenzy') {
             this.sfx.setBgmMode('frenzy');
@@ -1204,21 +1275,29 @@ class BishBashBoomApp {
   }
 
   private checkFirstBombInHumanPit(): void {
-    if (this.seenBombTeach || !this.sim.isPlayable() || this.pausedForTeach) return;
+    if (this.seenBombTeach || !this.sim.isPlayable()) return;
     const humanId = this.sim.humanPitId;
     const bomb = this.sim.balls.find(
-      (b) => b.kind === 'bomb' && b.pitId === humanId && b.state === 'in_pit'
+      (b) =>
+        b.kind === 'bomb' &&
+        b.pitId === humanId &&
+        (b.state === 'in_pit' || (b.state === 'dropping' && b.y <= 2.4))
     );
     if (!bomb) return;
 
     this.seenBombTeach = true;
     sdk.writeStorage(TEACH_BOMB_KEY, '1');
     const cfg = PITS[humanId];
-    const msg =
-      bomb.lastSenderPit !== null
-        ? `Flick it out fast! You can't send it straight back to ${PITS[bomb.lastSenderPit].colourName}.`
-        : "Flick it to a neighbour before it blows! You can't send bombs straight back.";
-    this.triggerSpotlightTeach(cfg.x + bomb.lx, cfg.z + bomb.lz, '💣 HOT POTATO!', msg);
+    // Non-blocking floating callout so the player is NEVER frozen or blocked from flicking the bomb!
+    this.spawnScorePopup(
+      cfg.x + bomb.lx,
+      cfg.z + bomb.lz - 0.9,
+      'FLICK BOMB!',
+      '#ff4759',
+      'TAP OR FLICK OUT!',
+      true
+    );
+    this.flashCenterHub('!', 'HOT POTATO!', '#ff4759', 1400);
   }
 
   private collectMascotFxAnchors(): MascotAnchor[] {

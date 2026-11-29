@@ -5,10 +5,10 @@ export const PIT_OFFSET = 4.45;
 export const PIT_RADIUS = 3.45;
 export const PIT_WALL_HEIGHT = 0.72;
 
-export const BALL_RADIUS = 0.62;
-export const GIANT_BALL_RADIUS = 0.88;
-export const BOMB_RADIUS = 0.68;
-export const GOLDEN_RADIUS = 0.64;
+export const BALL_RADIUS = 0.72;
+export const GIANT_BALL_RADIUS = 0.96;
+export const BOMB_RADIUS = 0.78;
+export const GOLDEN_RADIUS = 0.74;
 
 /** Tight, punchy 60-second arcade match */
 export const MATCH_DURATION = 60;
@@ -25,18 +25,18 @@ export const PITS: readonly PitConfig[] = [
     hexNum: 0xf02438,
     rimHex: '#ff4759',
     emblem: 'star',
-    mascotImg: './char-red-idle.png?v=2',
+    mascotImg: './char-red-idle.webp?v=3',
     mascotSprites: {
-      idle: './char-red-idle.png?v=2',
-      smug: './char-red-smug.png?v=2',
-      panic: './char-red-panic.png?v=2',
-      soot: './char-red-soot.png?v=2',
-      cheer: './char-red-cheer.png?v=2',
+      idle: './char-red-idle.webp?v=3',
+      smug: './char-red-smug.webp?v=3',
+      panic: './char-red-panic.webp?v=3',
+      soot: './char-red-soot.webp?v=3',
+      cheer: './char-red-cheer.webp?v=3',
     },
     mascotAltSprites: {
-      idle: './char-red-idle-alt.png?v=2',
-      smug: './char-red-smug-alt.png?v=2',
-      panic: './char-red-panic-alt.png?v=2',
+      idle: './char-red-idle-alt.webp?v=3',
+      smug: './char-red-smug-alt.webp?v=3',
+      panic: './char-red-panic-alt.webp?v=3',
     },
     x: -PIT_OFFSET,
     z: -PIT_OFFSET,
@@ -51,18 +51,18 @@ export const PITS: readonly PitConfig[] = [
     hexNum: 0xffe814,
     rimHex: '#fff04d',
     emblem: 'crown',
-    mascotImg: './char-yellow-idle.png?v=2',
+    mascotImg: './char-yellow-idle.webp?v=3',
     mascotSprites: {
-      idle: './char-yellow-idle.png?v=2',
-      smug: './char-yellow-smug.png?v=2',
-      panic: './char-yellow-panic.png?v=2',
-      soot: './char-yellow-soot.png?v=2',
-      cheer: './char-yellow-cheer.png?v=2',
+      idle: './char-yellow-idle.webp?v=3',
+      smug: './char-yellow-smug.webp?v=3',
+      panic: './char-yellow-panic.webp?v=3',
+      soot: './char-yellow-soot.webp?v=3',
+      cheer: './char-yellow-cheer.webp?v=3',
     },
     mascotAltSprites: {
-      idle: './char-yellow-idle-alt.png?v=2',
-      smug: './char-yellow-smug-alt.png?v=2',
-      panic: './char-yellow-panic-alt.png?v=2',
+      idle: './char-yellow-idle-alt.webp?v=3',
+      smug: './char-yellow-smug-alt.webp?v=3',
+      panic: './char-yellow-panic-alt.webp?v=3',
     },
     x: PIT_OFFSET,
     z: -PIT_OFFSET,
@@ -77,18 +77,18 @@ export const PITS: readonly PitConfig[] = [
     hexNum: 0x72e014,
     rimHex: '#92f533',
     emblem: 'skull',
-    mascotImg: './char-green-idle.png?v=2',
+    mascotImg: './char-green-idle.webp?v=3',
     mascotSprites: {
-      idle: './char-green-idle.png?v=2',
-      smug: './char-green-smug.png?v=2',
-      panic: './char-green-panic.png?v=2',
-      soot: './char-green-soot.png?v=2',
-      cheer: './char-green-cheer.png?v=2',
+      idle: './char-green-idle.webp?v=3',
+      smug: './char-green-smug.webp?v=3',
+      panic: './char-green-panic.webp?v=3',
+      soot: './char-green-soot.webp?v=3',
+      cheer: './char-green-cheer.webp?v=3',
     },
     mascotAltSprites: {
-      idle: './char-green-idle-alt.png?v=2',
-      smug: './char-green-smug-alt.png?v=2',
-      panic: './char-green-panic-alt.png?v=2',
+      idle: './char-green-idle-alt.webp?v=3',
+      smug: './char-green-smug-alt.webp?v=3',
+      panic: './char-green-panic-alt.webp?v=3',
     },
     x: -PIT_OFFSET,
     z: PIT_OFFSET,
@@ -103,18 +103,18 @@ export const PITS: readonly PitConfig[] = [
     hexNum: 0x00b4ff,
     rimHex: '#38cbff',
     emblem: 'bolt',
-    mascotImg: './char-blue-idle.png?v=2',
+    mascotImg: './char-blue-idle.webp?v=3',
     mascotSprites: {
-      idle: './char-blue-idle.png?v=2',
-      smug: './char-blue-smug.png?v=2',
-      panic: './char-blue-panic.png?v=2',
-      soot: './char-blue-soot.png?v=2',
-      cheer: './char-blue-cheer.png?v=2',
+      idle: './char-blue-idle.webp?v=3',
+      smug: './char-blue-smug.webp?v=3',
+      panic: './char-blue-panic.webp?v=3',
+      soot: './char-blue-soot.webp?v=3',
+      cheer: './char-blue-cheer.webp?v=3',
     },
     mascotAltSprites: {
-      idle: './char-blue-idle-alt.png?v=2',
-      smug: './char-blue-smug-alt.png?v=2',
-      panic: './char-blue-panic-alt.png?v=2',
+      idle: './char-blue-idle-alt.webp?v=3',
+      smug: './char-blue-smug-alt.webp?v=3',
+      panic: './char-blue-panic-alt.webp?v=3',
     },
     x: PIT_OFFSET,
     z: PIT_OFFSET,

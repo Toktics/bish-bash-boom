@@ -17,6 +17,7 @@ export class BrawlInput {
   private hitPoint = new THREE.Vector3();
 
   private activePointerId: number | null = null;
+  private activePointerType: string = 'mouse';
   private grabbedBallId: number | null = null;
   private grabStartWorld = new THREE.Vector3();
   private currentTarget: PitId | null = null;
@@ -30,10 +31,19 @@ export class BrawlInput {
   ) {
     domElement.addEventListener('pointerdown', this.onPointerDown);
     domElement.addEventListener('pointerleave', this.onPointerLeave);
+    // Block iOS Safari elastic scroll / gesture delay so touch flicks stay 60fps silky!
+    domElement.addEventListener('touchstart', this.preventTouchDefault, { passive: false });
+    domElement.addEventListener('touchmove', this.preventTouchDefault, { passive: false });
     window.addEventListener('pointermove', this.onPointerMove);
     window.addEventListener('pointerup', this.onPointerUp);
     window.addEventListener('pointercancel', this.onPointerUp);
   }
+
+  private preventTouchDefault = (e: TouchEvent): void => {
+    if (this.sim.isPlayable()) {
+      e.preventDefault();
+    }
+  };
 
   private isBallGrabbable(b: BallEntity, humanId: PitId): boolean {
     if (b.pitId !== humanId) return false;
@@ -43,19 +53,20 @@ export class BrawlInput {
     return false;
   }
 
-  private findNearestGrabbableBall(pt: THREE.Vector3, humanId: PitId): BallEntity | null {
+  private findNearestGrabbableBall(pt: THREE.Vector3, humanId: PitId, isTouch = false): BallEntity | null {
     const humanPit = PITS[humanId];
+    const grabRad = isTouch ? 2.0 : 1.55;
     const distFromPit = Math.hypot(pt.x - humanPit.x, pt.z - humanPit.z);
-    if (distFromPit > PIT_RADIUS + 1.55) return null;
+    if (distFromPit > PIT_RADIUS + grabRad) return null;
 
     let bestBall: BallEntity | null = null;
-    let bestScore = 1.55;
+    let bestScore = grabRad;
     for (const b of this.sim.balls) {
       if (!this.isBallGrabbable(b, humanId)) continue;
       const wx = humanPit.x + b.lx;
       const wz = humanPit.z + b.lz;
       // Give bombs a generous grab priority bonus so clicking near a bomb always grabs the bomb!
-      const d = Math.hypot(pt.x - wx, pt.z - wz) - (b.kind === 'bomb' ? 0.42 : 0);
+      const d = Math.hypot(pt.x - wx, pt.z - wz) - (b.kind === 'bomb' ? 0.45 : 0);
       if (d < bestScore) {
         bestScore = d;
         bestBall = b;
@@ -137,7 +148,8 @@ export class BrawlInput {
     const pt = this.getWorldPoint(e);
     if (!pt) return;
 
-    const bestBall = this.findNearestGrabbableBall(pt, humanId);
+    const isTouch = e.pointerType === 'touch';
+    const bestBall = this.findNearestGrabbableBall(pt, humanId, isTouch);
 
     if (bestBall) {
       // If caught right at the end of a drop bounce, settle it immediately so launchBall accepts it!
@@ -147,6 +159,12 @@ export class BrawlInput {
         bestBall.vy = 0;
       }
       this.activePointerId = e.pointerId;
+      this.activePointerType = e.pointerType;
+      try {
+        this.domElement.setPointerCapture(e.pointerId);
+      } catch {
+        // Safe fallback if browser declines capture
+      }
       this.grabbedBallId = bestBall.id;
       this.sim.grabbedBallId = bestBall.id;
       this.grabStartWorld.copy(pt);
@@ -219,7 +237,9 @@ export class BrawlInput {
       }
     }
 
-    const instantTarget = this.resolveTarget(ball, dx, dz, 0.88);
+    // Touch flicks fire faster (0.55 world units) than mouse (0.88) for buttery mobile responsiveness!
+    const instantDist = this.activePointerType === 'touch' ? 0.55 : 0.88;
+    const instantTarget = this.resolveTarget(ball, dx, dz, instantDist);
     if (instantTarget !== null) {
       if (this.sim.launchBall(ball.id, humanId, instantTarget)) {
         this.clearGrab();
@@ -227,41 +247,50 @@ export class BrawlInput {
       }
     }
 
-    this.currentTarget = dragDist >= 0.16 ? this.resolveTarget(ball, dx, dz, 0.16) : null;
+    this.currentTarget = dragDist >= 0.14 ? this.resolveTarget(ball, dx, dz, 0.14) : null;
     this.arena.setAimPreview(ball, dx, dz);
   };
 
   private onPointerUp = (e: PointerEvent): void => {
     if (this.grabbedBallId === null || e.pointerId !== this.activePointerId) return;
     const humanId = this.sim.humanPitId;
-    if (this.currentTarget !== null) {
-      this.sim.launchBall(this.grabbedBallId, humanId, this.currentTarget);
-    } else {
-      const ball = this.sim.balls.find(
-        (b) => b.id === this.grabbedBallId && b.pitId === humanId && b.state === 'in_pit'
-      );
-      if (ball && ball.kind === 'bomb') {
-        if (this.blockedBombTarget !== null) {
-          // Give instant feedback if they tried to flick a bomb straight back at its sender
-          const hCfg = PITS[humanId];
-          this.sim.events.push({
-            type: 'score_popup',
-            pitId: humanId,
-            worldX: hCfg.x,
-            worldZ: hCfg.z - 0.5,
-            text: 'NO RETURN!',
-            colour: '#ff4759',
-          });
-        } else {
-          // Panic-clicking (tap without dragging) a bomb immediately punts it to the best valid opponent!
-          let validTargets = getValidTargets(humanId, this.sim.diagonalsOpen);
-          if (ball.noReturnTimer > 0 && ball.lastSenderPit !== null) {
-            validTargets = validTargets.filter((t) => t !== ball.lastSenderPit);
-          }
-          if (validTargets.length > 0) {
-            validTargets.sort((a, b) => this.sim.players[b].score - this.sim.players[a].score);
-            this.sim.launchBall(ball.id, humanId, validTargets[0]);
-          }
+    const ball = this.sim.balls.find(
+      (b) => b.id === this.grabbedBallId && b.pitId === humanId && b.state === 'in_pit'
+    );
+
+    // Evaluate final release point too (ultra-fast iOS Safari thumb flicks can jump straight to pointerup!)
+    let releaseTarget = this.currentTarget;
+    if (releaseTarget === null && ball) {
+      const pt = this.getWorldPoint(e);
+      if (pt) {
+        const dx = pt.x - this.grabStartWorld.x;
+        const dz = pt.z - this.grabStartWorld.z;
+        releaseTarget = this.resolveTarget(ball, dx, dz, 0.14);
+      }
+    }
+
+    if (releaseTarget !== null) {
+      this.sim.launchBall(this.grabbedBallId, humanId, releaseTarget);
+    } else if (ball && ball.kind === 'bomb') {
+      if (this.blockedBombTarget !== null) {
+        const hCfg = PITS[humanId];
+        this.sim.events.push({
+          type: 'score_popup',
+          pitId: humanId,
+          worldX: hCfg.x,
+          worldZ: hCfg.z - 0.5,
+          text: 'NO RETURN!',
+          colour: '#ff4759',
+        });
+      } else {
+        // Panic-clicking (tap without dragging) a bomb immediately punts it to the best valid opponent!
+        let validTargets = getValidTargets(humanId, this.sim.diagonalsOpen);
+        if (ball.noReturnTimer > 0 && ball.lastSenderPit !== null) {
+          validTargets = validTargets.filter((t) => t !== ball.lastSenderPit);
+        }
+        if (validTargets.length > 0) {
+          validTargets.sort((a, b) => this.sim.players[b].score - this.sim.players[a].score);
+          this.sim.launchBall(ball.id, humanId, validTargets[0]);
         }
       }
     }

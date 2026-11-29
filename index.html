@@ -9,10 +9,140 @@
     <style>
       html, body { background: #0c1b4a; color: #f3f7ff; margin: 0; overflow: hidden; }
       .hidden { display: none !important; }
+      /* Frame-0 Poki Bomb-Fuse Loader (Zero FOUT, Zero External Assets) */
+      #boot-loader {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        background: radial-gradient(circle at center, #1b3e96 0%, #0c1b4a 72%, #071130 100%);
+        transition: opacity 0.28s ease-out;
+        overflow: hidden;
+      }
+      #boot-loader.done {
+        opacity: 0;
+        pointer-events: none;
+      }
+      .boot-bomb-wrap {
+        position: relative;
+        width: 170px;
+        height: 170px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      #boot-bomb-svg {
+        width: 158px;
+        height: 158px;
+        overflow: visible;
+        filter: drop-shadow(0 16px 28px rgba(0, 0, 0, 0.55));
+        transition: transform 0.14s cubic-bezier(0.2, 1.8, 0.4, 1);
+      }
+      #boot-loader.igniting #boot-bomb-svg {
+        transform: scale(1.22);
+      }
+      #boot-spark {
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: bootSparkJitter 0.12s infinite alternate;
+      }
+      @keyframes bootSparkJitter {
+        from { transform: scale(0.88) rotate(-14deg); }
+        to { transform: scale(1.2) rotate(14deg); }
+      }
+      .boot-blast-flash {
+        position: absolute;
+        inset: -20px;
+        pointer-events: none;
+        opacity: 0;
+        transform: scale(0.18);
+      }
+      #boot-loader.exploding .boot-blast-flash {
+        animation: bootBoomReveal 0.44s cubic-bezier(0.12, 0.9, 0.25, 1) forwards;
+      }
+      #boot-loader.exploding #boot-bomb-svg {
+        transform: scale(1.38);
+        opacity: 0;
+        transition: transform 0.18s ease-out, opacity 0.16s ease-out;
+      }
+      @keyframes bootBoomReveal {
+        0%   { opacity: 1; transform: scale(0.22) rotate(0deg); }
+        42%  { opacity: 1; transform: scale(2.8) rotate(16deg); }
+        100% { opacity: 0; transform: scale(6.2) rotate(28deg); }
+      }
+      .boot-bar {
+        width: 150px;
+        height: 10px;
+        margin-top: 14px;
+        border-radius: 999px;
+        background: rgba(9, 18, 46, 0.85);
+        border: 2.5px solid #09122e;
+        overflow: hidden;
+        transition: opacity 0.15s;
+      }
+      #boot-loader.exploding .boot-bar { opacity: 0; }
+      #boot-bar-fill {
+        height: 100%;
+        width: 8%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #ff7a18, #ffe033);
+        transition: width 0.12s linear;
+      }
     </style>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
+    <!-- Poki Branded Bomb-Fuse Loader (Burns Down & Explodes to Reveal Game Once Fonts + Assets Ready) -->
+    <div id="boot-loader" aria-label="Loading Bish Bash Boom!">
+      <div class="boot-bomb-wrap">
+        <svg id="boot-bomb-svg" viewBox="0 0 140 140" aria-hidden="true">
+          <defs>
+            <radialGradient id="bombBodyGrad" cx="36%" cy="32%" r="65%">
+              <stop offset="0%" stop-color="#4e5975"/>
+              <stop offset="45%" stop-color="#22293d"/>
+              <stop offset="100%" stop-color="#0d1222"/>
+            </radialGradient>
+            <linearGradient id="capGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#ffe65c"/>
+              <stop offset="100%" stop-color="#e89412"/>
+            </linearGradient>
+          </defs>
+          <!-- Curved rope fuse (pathLength=100, burns down via stroke-dashoffset!) -->
+          <path id="boot-fuse-bg" d="M 78 36 C 84 14, 112 10, 122 28 C 127 37, 120 46, 114 48" fill="none" stroke="rgba(9,18,46,0.45)" stroke-width="8" stroke-linecap="round"/>
+          <path id="boot-fuse-path" d="M 78 36 C 84 14, 112 10, 122 28 C 127 37, 120 46, 114 48" fill="none" stroke="#f5d18c" stroke-width="5.5" stroke-linecap="round" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0"/>
+          <!-- Bomb brass cap -->
+          <rect x="57" y="31" width="26" height="14" rx="5" fill="url(#capGrad)" stroke="#09122e" stroke-width="4"/>
+          <!-- Glossy cartoon bomb sphere -->
+          <circle cx="70" cy="84" r="44" fill="url(#bombBodyGrad)" stroke="#09122e" stroke-width="5.5"/>
+          <ellipse cx="52" cy="64" rx="12" ry="7" transform="rotate(-32 52 64)" fill="rgba(255,255,255,0.28)"/>
+          <!-- Iconic skull emblem -->
+          <g transform="translate(70 86)">
+            <path d="M -15 -4 C -15 -16, 15 -16, 15 -4 C 15 4, 10 8, 9 12 L 9 16 L -9 16 L -9 12 C -10 8, -15 4, -15 -4 Z" fill="#ffffff" stroke="#09122e" stroke-width="3.2" stroke-linejoin="round"/>
+            <circle cx="-6" cy="-2" r="4" fill="#09122e"/>
+            <circle cx="6" cy="-2" r="4" fill="#09122e"/>
+            <path d="M -2.5 7 L 0 3.5 L 2.5 7 Z" fill="#09122e"/>
+            <path d="M -4 11.5 L -4 16 M 0 11.5 L 0 16 M 4 11.5 L 4 16" stroke="#09122e" stroke-width="2.4" stroke-linecap="round"/>
+          </g>
+          <!-- Animated burning spark riding the fuse tip -->
+          <g id="boot-spark" transform="translate(114 48)">
+            <polygon points="0,-16 4,-5 15,-8 7,1 14,11 3,6 0,16 -4,6 -15,10 -7,1 -14,-9 -4,-5" fill="#ff5514" stroke="#09122e" stroke-width="2"/>
+            <polygon points="0,-9 3,-2 9,-4 4,1 8,7 2,4 0,9 -2,4 -8,6 -4,1 -8,-5 -2,-2" fill="#fff266"/>
+            <circle cx="0" cy="0" r="3.2" fill="#ffffff"/>
+          </g>
+        </svg>
+        <!-- Comic Starburst Explosion Reveal -->
+        <svg class="boot-blast-flash" viewBox="0 0 200 200" aria-hidden="true">
+          <polygon points="100,4 121,54 176,28 148,78 196,100 148,122 176,172 121,146 100,196 79,146 24,172 52,122 4,100 52,78 24,28 79,54" fill="#ff6a14" stroke="#09122e" stroke-width="4" stroke-linejoin="round"/>
+          <polygon points="100,26 116,66 158,46 136,84 174,100 136,116 158,154 116,134 100,174 84,134 42,154 64,116 26,100 64,84 42,46 84,66" fill="#ffe033"/>
+          <circle cx="100" cy="100" r="38" fill="#ffffff"/>
+        </svg>
+      </div>
+      <div class="boot-bar"><div id="boot-bar-fill"></div></div>
+    </div>
+
     <div id="app">
       <div id="canvas-wrap"></div>
 
@@ -99,7 +229,7 @@
 
         <div class="home-meta-right">
           <div class="coin-pill" id="home-coin-pill">
-            <img class="coin-img" src="./coin.png" alt="Coins" />
+            <img class="coin-img" src="./coin.webp" alt="Coins" />
             <span id="home-coins">100</span>
           </div>
           <button id="btn-open-quests" class="meta-btn">
@@ -118,14 +248,14 @@
       <!-- BISH BASH BOOM! Ultra-Clean Zero-Noise 2-Card Poki Home -->
       <div id="start-overlay" class="home-overlay">
         <div class="home-stage clean-poki">
-          <img class="home-logo" src="./logo.png" alt="Bish Bash Boom!" />
+          <img class="home-logo" src="./logo.webp" alt="Bish Bash Boom!" />
 
           <!-- 2 Big Illustrated Poki-Style Mode Cards (Zero Clutter, 1-Click Into Action!) -->
           <div class="poki-card-row">
             <button id="btn-quick-brawl" class="poki-mode-card card-solo">
               <div class="poki-card-head">SOLO PLAY</div>
               <div class="poki-card-art">
-                <img class="card-hero" src="./char-green-smug.png?v=2" alt="Solo Brawler" />
+                <img class="card-hero" src="./char-green-smug.webp?v=3" alt="Solo Brawler" />
                 <div class="card-ball-orb orb-green"></div>
               </div>
             </button>
@@ -134,10 +264,10 @@
               <div class="poki-card-head">MULTI PLAY</div>
               <div class="poki-card-art multi-art">
                 <div class="multi-quad">
-                  <img class="card-mini" src="./char-red-idle.png?v=2" alt="Red" />
-                  <img class="card-mini" src="./char-yellow-idle.png?v=2" alt="Yellow" />
-                  <img class="card-mini" src="./char-green-idle.png?v=2" alt="Green" />
-                  <img class="card-mini" src="./char-blue-idle.png?v=2" alt="Blue" />
+                  <img class="card-mini" src="./char-red-idle.webp?v=3" alt="Red" />
+                  <img class="card-mini" src="./char-yellow-idle.webp?v=3" alt="Yellow" />
+                  <img class="card-mini" src="./char-green-idle.webp?v=3" alt="Green" />
+                  <img class="card-mini" src="./char-blue-idle.webp?v=3" alt="Blue" />
                   <span class="card-4p">4P</span>
                 </div>
               </div>
@@ -157,7 +287,7 @@
             </div>
             <div class="drawer-right-top">
               <div class="coin-pill small">
-                <img class="coin-img small" src="./coin.png" alt="Coins" />
+                <img class="coin-img small" src="./coin.webp" alt="Coins" />
                 <span id="drawer-coins">100</span>
               </div>
               <button id="btn-drawer-close" class="close-x" aria-label="Close">✕</button>
@@ -166,7 +296,7 @@
           <div class="drawer-body" id="drawer-body"></div>
           <div class="drawer-footer">
             <button id="btn-free-coins" class="free-coins-btn">
-              <img class="coin-img small" src="./coin.png" alt="" />
+              <img class="coin-img small" src="./coin.webp" alt="" />
               <span>WATCH AD FOR +100</span>
             </button>
           </div>

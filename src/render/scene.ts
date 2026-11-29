@@ -1313,16 +1313,29 @@ export class ArenaScene {
     this.renderer.setSize(w, h);
   };
 
-  /** Anchor each Boinger mascot directly onto the outer rim edge of its own circle! */
+  /**
+   * Anchor each Boinger mascot cleanly OUTSIDE its trampoline ring so zero pixels cover the play zone:
+   * - Portrait mobile: Red & Yellow sit directly ABOVE their rings; Green & Blue sit directly BELOW!
+   * - Landscape desktop: sit cleanly outside the left/right outer rims!
+   */
   public getPitScreenAnchor(pitId: PitId): { x: number; y: number } {
     const p = PITS[pitId];
     const side = p.x < 0 ? -1 : 1;
     const vert = p.z < 0 ? -1 : 1;
-    // Outer 45° corner edge right on the trampoline rim
+    const isPortrait = this.viewportW < this.viewportH;
+
+    if (isPortrait) {
+      return this.projectWorldToScreen(
+        p.x,
+        0.4,
+        p.z + vert * (PIT_RADIUS + 1.75)
+      );
+    }
+
     return this.projectWorldToScreen(
-      p.x + side * (PIT_RADIUS * 0.88 + 0.62),
+      p.x + side * (PIT_RADIUS + 1.55),
       0.4,
-      p.z + vert * (PIT_RADIUS * 0.56)
+      p.z + vert * (PIT_RADIUS * 0.42)
     );
   }
 

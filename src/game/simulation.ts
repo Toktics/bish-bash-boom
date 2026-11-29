@@ -488,7 +488,12 @@ export class BrawlSimulation {
     const remainingInPit = this.balls.filter(
       (b) => b.pitId === fromPit && b.state !== 'flying'
     ).length;
-    if (remainingInPit === 0 && !this.awaitingFirstFlick) {
+    const isValidClearMove =
+      ball.kind === 'bomb' ||
+      ball.kind === 'golden' ||
+      ball.targetPit === toPit ||
+      (!this.diagonalsOpen && ball.targetPit === DIAGONAL_PIT[fromPit]);
+    if (remainingInPit === 0 && isValidClearMove && !this.awaitingFirstFlick) {
       player.cleanSweeps++;
       player.streak += 2;
       player.maxStreak = Math.max(player.maxStreak, player.streak);
@@ -607,18 +612,19 @@ export class BrawlSimulation {
         colour: '#a8d8ff',
       });
     } else {
-      // Softer wrong-dump penalty: drops 1 multiplier tier instead of brutally wiping ×5 -> ×1!
+      // Wrong-colour dump penalty: -20 points + full streak reset so blind spamming can NEVER beat aiming!
       thrower.sabotages++;
-      thrower.streak = Math.max(0, thrower.streak - 4);
-      thrower.multiplier = multiplierForStreak(thrower.streak);
+      thrower.score = Math.max(0, thrower.score - 20);
+      thrower.streak = 0;
+      thrower.multiplier = 1;
       this.events.push({
         type: 'score_popup',
         pitId: thrower.pitId,
         worldX: wx,
         worldZ: wz,
-        text: 'DUMP!',
-        subtext: thrower.multiplier > 1 ? `×${thrower.multiplier}` : 'STREAK DROP',
-        colour: '#ff6b6b',
+        text: '-20',
+        subtext: 'WRONG PIT!',
+        colour: '#ff4759',
       });
     }
 

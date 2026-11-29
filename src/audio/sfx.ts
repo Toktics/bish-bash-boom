@@ -105,13 +105,11 @@ export class SoundFX {
     this.syncAudioState();
   }
 
-  /** Lazy-loads 64k Opus (with 80k MP3 fallback) ONLY after user interaction so initial boot adds 0 KB! */
+  /** Lazy-loads compressed 64k MP3 BGM ONLY after user interaction so initial boot adds 0 KB! */
   public ensureBgmPlaying(): void {
     if (!this.effectiveMusicOn) return;
     if (!this.bgm) {
-      const probe = document.createElement('audio');
-      const useOpus = probe.canPlayType('audio/webm; codecs="opus"') !== '';
-      const audio = new Audio(useOpus ? './bgm.webm' : './bgm.mp3');
+      const audio = new Audio('./bgm.mp3');
       audio.loop = true;
       audio.preload = 'none';
       audio.volume = this.effectiveBgmVolume;

@@ -145,27 +145,162 @@ class BishBashBoomApp {
       return;
     }
 
+    const bombSvg = document.getElementById('boot-bomb-svg') as SVGSVGElement | null;
     const fusePath = document.getElementById('boot-fuse-path') as SVGPathElement | null;
     const sparkEl = document.getElementById('boot-spark');
     const barFill = document.getElementById('boot-bar-fill') as HTMLElement | null;
+    const fxCanvas = document.getElementById('boot-fx-canvas') as HTMLCanvasElement | null;
+    const ctx = fxCanvas ? fxCanvas.getContext('2d') : null;
     const totalLen = fusePath ? fusePath.getTotalLength() : 0;
 
-    let targetProgress = 0.25;
-    let displayProgress = 0.08;
-    let assetsReady = false;
-    const bootStartedAt = performance.now();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const resizeFx = () => {
+      if (!fxCanvas) return;
+      fxCanvas.width = Math.round(window.innerWidth * dpr);
+      fxCanvas.height = Math.round(window.innerHeight * dpr);
+      ctx?.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    resizeFx();
 
-    const setFuseVisual = (p: number) => {
+    interface SparkP {
+      x: number;
+      y: number;
+      vx: number;
+      vy: number;
+      life: number;
+      maxLife: number;
+      size: number;
+      color: string;
+    }
+    interface SmokeP {
+      x: number;
+      y: number;
+      vx: number;
+      vy: number;
+      r: number;
+      grow: number;
+      life: number;
+      maxLife: number;
+      shade: string;
+    }
+
+    const sparks: SparkP[] = [];
+    const smokes: SmokeP[] = [];
+    let targetProgress = 0.22;
+    let displayProgress = 0.05;
+    let assetsReady = false;
+    let detonated = false;
+    let blastTime = 0;
+    let blastX = window.innerWidth * 0.5;
+    let blastY = window.innerHeight * 0.5;
+    const bootStartedAt = performance.now();
+    let lastFrameAt = bootStartedAt;
+
+    const sparkColors = ['#ffffff', '#fff27a', '#ffae26', '#ff5a14'];
+    const smokeShades = ['rgba(18, 20, 28, 0.92)', 'rgba(32, 36, 48, 0.86)', 'rgba(10, 12, 18, 0.95)'];
+
+    const getSvgPointInScreen = (sx: number, sy: number): { x: number; y: number } => {
+      if (!bombSvg) return { x: window.innerWidth * 0.5, y: window.innerHeight * 0.5 };
+      const r = bombSvg.getBoundingClientRect();
+      return {
+        x: r.left + (sx / 140) * r.width,
+        y: r.top + (sy / 140) * r.height,
+      };
+    };
+
+    const emitFuseSparks = (tx: number, ty: number) => {
+      for (let i = 0; i < 4; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 70 + Math.random() * 190;
+        sparks.push({
+          x: tx,
+          y: ty,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 55,
+          life: 0,
+          maxLife: 0.18 + Math.random() * 0.22,
+          size: 1.8 + Math.random() * 2.4,
+          color: sparkColors[Math.floor(Math.random() * sparkColors.length)],
+        });
+      }
+      if (Math.random() < 0.55) {
+        smokes.push({
+          x: tx + (Math.random() - 0.5) * 6,
+          y: ty - 4,
+          vx: (Math.random() - 0.5) * 18,
+          vy: -28 - Math.random() * 26,
+          r: 4 + Math.random() * 5,
+          grow: 22,
+          life: 0,
+          maxLife: 0.45 + Math.random() * 0.25,
+          shade: 'rgba(65, 72, 92, 0.42)',
+        });
+      }
+    };
+
+    const triggerExplosion = () => {
+      detonated = true;
+      blastTime = 0;
+      const center = getSvgPointInScreen(70, 84);
+      blastX = center.x;
+      blastY = center.y;
+
+      // 72 blazing sparks & embers shooting outward in 360°
+      for (let i = 0; i < 72; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 160 + Math.random() * 560;
+        sparks.push({
+          x: blastX + (Math.random() - 0.5) * 18,
+          y: blastY + (Math.random() - 0.5) * 18,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 40,
+          life: 0,
+          maxLife: 0.38 + Math.random() * 0.46,
+          size: 2.4 + Math.random() * 3.8,
+          color: sparkColors[Math.floor(Math.random() * sparkColors.length)],
+        });
+      }
+
+      // 30 billowing black/charcoal smoke clouds that bloom outward and clear away to reveal the game!
+      for (let i = 0; i < 30; i++) {
+        const ang = (i / 30) * Math.PI * 2 + (Math.random() - 0.5) * 0.3;
+        const dist = Math.random() * 36;
+        const spd = 85 + Math.random() * 260;
+        smokes.push({
+          x: blastX + Math.cos(ang) * dist,
+          y: blastY + Math.sin(ang) * dist,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 35,
+          r: 24 + Math.random() * 34,
+          grow: 95 + Math.random() * 75,
+          life: 0,
+          maxLife: 0.58 + Math.random() * 0.36,
+          shade: smokeShades[i % smokeShades.length],
+        });
+      }
+
+      loader.classList.add('exploding');
+      sdk.gameLoadingFinished();
+      window.setTimeout(() => {
+        loader.classList.add('clearing');
+      }, 110);
+    };
+
+    const setFuseVisual = (p: number): { x: number; y: number } => {
       const clamped = Math.max(0, Math.min(1, p));
       if (barFill) barFill.style.width = `${Math.round(8 + clamped * 92)}%`;
       if (fusePath) {
-        // Burn from tip (100) back to cap (0): dashoffset goes 0 -> -100 so remaining rope stays anchored at cap!
+        // Burn cleanly from tip (100) back to cap (0)
         fusePath.style.strokeDashoffset = String(-clamped * 100);
-        if (sparkEl && totalLen > 0) {
+        if (totalLen > 0) {
           const pt = fusePath.getPointAtLength(totalLen * (1 - clamped));
-          sparkEl.setAttribute('transform', `translate(${pt.x.toFixed(1)} ${pt.y.toFixed(1)})`);
+          if (sparkEl) {
+            sparkEl.setAttribute('transform', `translate(${pt.x.toFixed(1)} ${pt.y.toFixed(1)})`);
+          }
+          return getSvgPointInScreen(pt.x, pt.y);
         }
       }
+      return getSvgPointInScreen(114, 48);
     };
 
     // Wait for fonts + core home images (with hard failsafe so slow networks never hang)
@@ -185,7 +320,7 @@ class BishBashBoomApp {
           const img = new Image();
           const done = () => {
             loadedImgs++;
-            targetProgress = Math.max(targetProgress, 0.25 + (loadedImgs / coreImgs.length) * 0.55);
+            targetProgress = Math.max(targetProgress, 0.22 + (loadedImgs / coreImgs.length) * 0.58);
             resolve();
           };
           img.onload = done;
@@ -205,34 +340,129 @@ class BishBashBoomApp {
       assetsReady = true;
     });
 
-    const tickFuse = () => {
-      const elapsed = performance.now() - bootStartedAt;
-      const minBurnDone = elapsed >= 520;
-      const goal = assetsReady && minBurnDone ? 1 : Math.min(targetProgress, 0.92);
-      displayProgress += (goal - displayProgress) * 0.16;
-      if (assetsReady && minBurnDone && displayProgress > 0.96) {
-        displayProgress = 1;
-      }
-      setFuseVisual(displayProgress);
+    let igniting = false;
 
-      if (displayProgress >= 1) {
-        // Spark hits the cap -> brief swell -> comic starburst explosion reveal!
-        loader.classList.add('igniting');
-        sdk.gameLoadingFinished();
-        window.setTimeout(() => {
-          loader.classList.add('exploding');
-          window.setTimeout(() => {
-            loader.classList.add('done');
-            window.setTimeout(() => loader.remove(), 300);
-          }, 220);
-        }, 90);
+    const tickBoot = (now: number) => {
+      const dt = Math.max(0.008, Math.min(0.05, (now - lastFrameAt) / 1000));
+      lastFrameAt = now;
+
+      let tipScreen = { x: blastX, y: blastY };
+
+      if (!detonated) {
+        const elapsed = now - bootStartedAt;
+        const minBurnDone = elapsed >= 680;
+        const goal = assetsReady && minBurnDone ? 1 : Math.min(targetProgress, 0.9);
+        displayProgress += (goal - displayProgress) * 0.14;
+        if (assetsReady && minBurnDone && displayProgress > 0.95) {
+          displayProgress = 1;
+        }
+        tipScreen = setFuseVisual(displayProgress);
+        emitFuseSparks(tipScreen.x, tipScreen.y);
+
+        if (displayProgress >= 1 && !igniting) {
+          igniting = true;
+          loader.classList.add('igniting');
+          window.setTimeout(triggerExplosion, 85);
+        }
+      } else {
+        blastTime += dt;
+      }
+
+      if (ctx) {
+        ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+
+        // Soft glowing flame halo directly on the burning fuse tip
+        if (!detonated) {
+          const glowR = 26 + Math.random() * 10;
+          const g = ctx.createRadialGradient(tipScreen.x, tipScreen.y, 2, tipScreen.x, tipScreen.y, glowR);
+          g.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+          g.addColorStop(0.32, 'rgba(255, 224, 64, 0.85)');
+          g.addColorStop(0.68, 'rgba(255, 92, 20, 0.42)');
+          g.addColorStop(1, 'rgba(255, 60, 10, 0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(tipScreen.x, tipScreen.y, glowR, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Billowing black/charcoal smoke clouds
+        for (let i = smokes.length - 1; i >= 0; i--) {
+          const s = smokes[i];
+          s.life += dt;
+          if (s.life >= s.maxLife) {
+            smokes.splice(i, 1);
+            continue;
+          }
+          const t = s.life / s.maxLife;
+          s.x += s.vx * dt;
+          s.y += s.vy * dt;
+          s.vx *= Math.pow(0.18, dt);
+          s.vy = s.vy * Math.pow(0.28, dt) - 18 * dt;
+          const rad = s.r + s.grow * t;
+          const alpha = t < 0.16 ? t / 0.16 : Math.max(0, 1 - (t - 0.16) / 0.84);
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = s.shade;
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, rad, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // Blazing fireball flash at the moment of detonation
+        if (detonated && blastTime < 0.34) {
+          const bt = blastTime / 0.34;
+          const maxR = Math.max(window.innerWidth, window.innerHeight) * 0.42;
+          const r = 28 + maxR * Math.pow(bt, 0.55);
+          const alpha = Math.max(0, 1 - bt * bt);
+          const fg = ctx.createRadialGradient(blastX, blastY, 4, blastX, blastY, r);
+          fg.addColorStop(0, `rgba(255, 255, 255, ${alpha})`);
+          fg.addColorStop(0.28, `rgba(255, 232, 82, ${alpha * 0.95})`);
+          fg.addColorStop(0.62, `rgba(255, 96, 20, ${alpha * 0.72})`);
+          fg.addColorStop(1, 'rgba(255, 40, 10, 0)');
+          ctx.fillStyle = fg;
+          ctx.beginPath();
+          ctx.arc(blastX, blastY, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Crackling sparkler streaks & explosion embers
+        ctx.lineCap = 'round';
+        for (let i = sparks.length - 1; i >= 0; i--) {
+          const p = sparks[i];
+          p.life += dt;
+          if (p.life >= p.maxLife) {
+            sparks.splice(i, 1);
+            continue;
+          }
+          const prevX = p.x;
+          const prevY = p.y;
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.vx *= Math.pow(0.32, dt);
+          p.vy += 420 * dt;
+          const alpha = Math.max(0, 1 - p.life / p.maxLife);
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.strokeStyle = p.color;
+          ctx.lineWidth = p.size * alpha + 0.8;
+          ctx.beginPath();
+          ctx.moveTo(prevX, prevY);
+          ctx.lineTo(p.x, p.y);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      if (detonated && blastTime > 0.95 && sparks.length === 0 && smokes.length === 0) {
+        loader.remove();
         return;
       }
-      requestAnimationFrame(tickFuse);
+      requestAnimationFrame(tickBoot);
     };
 
     setFuseVisual(displayProgress);
-    requestAnimationFrame(tickFuse);
+    requestAnimationFrame(tickBoot);
   }
 
   private preloadMascotSprites(): void {

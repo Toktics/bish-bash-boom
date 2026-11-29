@@ -1035,7 +1035,11 @@ class BishBashBoomApp {
             <div class="shop-swatch" style="background:${t.previewGrad}"></div>
             <div class="shop-name">${t.name}</div>
             <div class="shop-status">${
-              equipped ? '✓ EQUIPPED' : unlocked ? 'TAP TO EQUIP' : `UNLOCK • ${t.cost} 🪙`
+              equipped
+                ? '✓ EQUIPPED'
+                : unlocked
+                  ? 'TAP TO EQUIP'
+                  : `UNLOCK • ${t.cost} <img class="coin-img small" src="./coin.webp" alt="" />`
             }</div>
           </button>`;
       }).join('')}</div>`;
@@ -1069,7 +1073,11 @@ class BishBashBoomApp {
           <div class="shop-name">${s.name}</div>
           <div class="quest-prog">${s.desc}</div>
           <div class="shop-status">${
-            equipped ? '✓ EQUIPPED' : unlocked ? 'TAP TO EQUIP' : `UNLOCK • ${s.cost} 🪙`
+            equipped
+              ? '✓ EQUIPPED'
+              : unlocked
+                ? 'TAP TO EQUIP'
+                : `UNLOCK • ${s.cost} <img class="coin-img small" src="./coin.webp" alt="" />`
           }</div>
         </button>`;
     }).join('')}</div>`;

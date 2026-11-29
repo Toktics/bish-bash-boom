@@ -711,38 +711,56 @@ export class ArenaScene {
   }
 
   public setBallStyle(styleId: BallStyleId): void {
-    for (const mat of this.plasticMaterials) {
+    this.plasticMaterials.forEach((mat, idx) => {
+      const pit = PITS[idx];
+      const oldMap = mat.map;
+      const nextMap = createPlasticBallTextures(pit, styleId).map;
+      mat.map = nextMap;
+      oldMap?.dispose();
+
       if (styleId === 'chrome') {
-        mat.metalness = 0.84;
-        mat.roughness = 0.12;
+        mat.color.setHex(0xffffff);
+        mat.metalness = 0.9;
+        mat.roughness = 0.08;
+        mat.clearcoat = 1.0;
+        mat.clearcoatRoughness = 0.05;
+        mat.iridescence = 0.55;
+        mat.emissive.setHex(pit.hexNum);
+        mat.emissiveMap = null;
+        mat.emissiveIntensity = 0.14;
+      } else if (styleId === 'neon') {
+        mat.color.setHex(0xffffff);
+        mat.metalness = 0.18;
+        mat.roughness = 0.16;
         mat.clearcoat = 1.0;
         mat.clearcoatRoughness = 0.08;
-        mat.iridescence = 0.45;
-        mat.emissiveIntensity = 0.12;
-      } else if (styleId === 'neon') {
-        mat.metalness = 0.16;
-        mat.roughness = 0.18;
-        mat.clearcoat = 1.0;
-        mat.clearcoatRoughness = 0.12;
         mat.iridescence = 1.0;
-        mat.emissiveIntensity = 0.65;
+        mat.emissive.setHex(0xffffff);
+        mat.emissiveMap = nextMap;
+        mat.emissiveIntensity = 0.85;
       } else if (styleId === 'billiard') {
+        mat.color.setHex(0xffffff);
         mat.metalness = 0.04;
-        mat.roughness = 0.09;
+        mat.roughness = 0.06;
         mat.clearcoat = 1.0;
-        mat.clearcoatRoughness = 0.04;
-        mat.iridescence = 0.2;
-        mat.emissiveIntensity = 0.18;
+        mat.clearcoatRoughness = 0.03;
+        mat.iridescence = 0.12;
+        mat.emissive.setHex(pit.hexNum);
+        mat.emissiveMap = null;
+        mat.emissiveIntensity = 0.14;
       } else {
+        mat.color.setHex(0xffffff);
         mat.metalness = 0.08;
         mat.roughness = 0.22;
         mat.clearcoat = 1.0;
         mat.clearcoatRoughness = 0.14;
         mat.iridescence = 0.78;
+        mat.emissive.setHex(pit.hexNum);
+        mat.emissiveMap = null;
         mat.emissiveIntensity = 0.22;
       }
       mat.needsUpdate = true;
-    }
+    });
   }
 
   public clearEffects(): void {

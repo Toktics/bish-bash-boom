@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { ArenaThemeConfig } from '../game/meta';
+import type { ArenaThemeConfig, BallStyleId } from '../game/meta';
 import type { PitConfig } from '../game/types';
 
 function drawEmblem(
@@ -60,10 +60,16 @@ function drawEmblem(
 }
 
 /**
- * Generates vibrant toy-ball surface textures with clean molded panel seams
- * and 4 equatorial + polar emblem stamps so 3D spherical tumbling is unmistakably visible!
+ * Generates distinct 3D ball textures for each unlocked Ball Style:
+ * - plastic: vibrant arcade toy ball with molded seams & emblems
+ * - chrome: high-contrast metallic sheen bands
+ * - neon: dark obsidian core with blazing glowing neon-colour Tron rings & seams
+ * - billiard: glossy pool ball with crisp white equatorial stripe & numbered white circles (1-4)
  */
-export function createPlasticBallTextures(pit: PitConfig): {
+export function createPlasticBallTextures(
+  pit: PitConfig,
+  styleId: BallStyleId = 'plastic'
+): {
   map: THREE.CanvasTexture;
 } {
   const w = 512;
@@ -74,46 +80,140 @@ export function createPlasticBallTextures(pit: PitConfig): {
   c.height = h;
   const ctx = c.getContext('2d')!;
 
-  ctx.fillStyle = pit.hex;
-  ctx.fillRect(0, 0, w, h);
+  if (styleId === 'billiard') {
+    // Classic high-gloss pool ball: vibrant solid colour + crisp white stripe + numbered white circles!
+    ctx.fillStyle = pit.hex;
+    ctx.fillRect(0, 0, w, h);
 
-  // Subtle molded toy-ball panel grooves (like the seams on the Boinger mascots!)
-  // Makes 3D rolling & tumbling read immediately!
-  ctx.strokeStyle = 'rgba(0, 0, 0, 0.18)';
-  ctx.lineWidth = 4;
+    // Bold white equatorial billiard stripe with crisp dark hairline edges
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, h * 0.34, w, h * 0.32);
+    ctx.fillStyle = '#09122e';
+    ctx.fillRect(0, h * 0.34 - 3, w, 3);
+    ctx.fillRect(0, h * 0.66, w, 3);
 
-  // Equatorial seam
-  ctx.beginPath();
-  ctx.moveTo(0, h * 0.5);
-  ctx.lineTo(w, h * 0.5);
-  ctx.stroke();
+    // 4 crisp white pool number circles around the equator (1=Red, 2=Yellow, 3=Green, 4=Blue)
+    const numLabel = String(pit.id + 1);
+    for (const frac of [0.125, 0.375, 0.625, 0.875]) {
+      const cx = w * frac;
+      const cy = h * 0.5;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 44, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#09122e';
+      ctx.lineWidth = 4;
+      ctx.stroke();
 
-  // Two meridian seams
-  for (const x of [0, w * 0.5]) {
+      ctx.fillStyle = '#09122e';
+      ctx.font = '900 54px Outfit, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(numLabel, cx, cy + 3);
+    }
+  } else if (styleId === 'neon') {
+    // Blazing Tron / Neon Pulse: deep obsidian core with vivid glowing colour circuit bands!
+    ctx.fillStyle = '#0e1428';
+    ctx.fillRect(0, 0, w, h);
+
+    // Glowing colour outer bands + hot white inner laser core
+    ctx.strokeStyle = pit.hex;
+    ctx.lineWidth = 22;
     ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, h);
+    ctx.moveTo(0, h * 0.5);
+    ctx.lineTo(w, h * 0.5);
     ctx.stroke();
-  }
 
-  // Crisp subtle emblem stamp on 4 sides around equator so rolling always reveals 3D rotation
-  const stamp = document.createElement('canvas');
-  stamp.width = 128;
-  stamp.height = 128;
-  const sctx = stamp.getContext('2d')!;
-  sctx.fillStyle = pit.colourName === 'YELLOW' ? 'rgba(130, 88, 0, 0.28)' : 'rgba(255, 255, 255, 0.34)';
-  drawEmblem(sctx, pit.emblem, 64, 64, 34);
+    for (const x of [0, w * 0.5]) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, h);
+      ctx.stroke();
+    }
 
-  for (const frac of [0.125, 0.375, 0.625, 0.875]) {
-    const cx = w * frac;
-    const cy = h * 0.5;
-    ctx.strokeStyle =
-      pit.colourName === 'YELLOW' ? 'rgba(130, 88, 0, 0.22)' : 'rgba(255, 255, 255, 0.22)';
-    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 6;
     ctx.beginPath();
-    ctx.arc(cx, cy, 38, 0, Math.PI * 2);
+    ctx.moveTo(0, h * 0.5);
+    ctx.lineTo(w, h * 0.5);
     ctx.stroke();
-    ctx.drawImage(stamp, cx - 54, cy - 54, 108, 108);
+
+    // 4 glowing neon emblem nodes around the equator
+    const stamp = document.createElement('canvas');
+    stamp.width = 128;
+    stamp.height = 128;
+    const sctx = stamp.getContext('2d')!;
+    sctx.fillStyle = '#ffffff';
+    drawEmblem(sctx, pit.emblem, 64, 64, 32);
+
+    for (const frac of [0.125, 0.375, 0.625, 0.875]) {
+      const cx = w * frac;
+      const cy = h * 0.5;
+      ctx.fillStyle = '#0e1428';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 42, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = pit.hex;
+      ctx.lineWidth = 10;
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.drawImage(stamp, cx - 44, cy - 44, 88, 88);
+    }
+  } else {
+    ctx.fillStyle = pit.hex;
+    ctx.fillRect(0, 0, w, h);
+
+    if (styleId === 'chrome') {
+      // Liquid chrome reflection bands so metallic finish pops unmistakably
+      const cg = ctx.createLinearGradient(0, 0, 0, h);
+      cg.addColorStop(0, 'rgba(255, 255, 255, 0.52)');
+      cg.addColorStop(0.28, 'rgba(255, 255, 255, 0.08)');
+      cg.addColorStop(0.5, 'rgba(0, 0, 0, 0.28)');
+      cg.addColorStop(0.72, 'rgba(255, 255, 255, 0.35)');
+      cg.addColorStop(1, 'rgba(0, 0, 0, 0.32)');
+      ctx.fillStyle = cg;
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    // Subtle molded toy-ball panel grooves
+    ctx.strokeStyle = styleId === 'chrome' ? 'rgba(255, 255, 255, 0.4)' : 'rgba(0, 0, 0, 0.18)';
+    ctx.lineWidth = 4;
+
+    // Equatorial seam
+    ctx.beginPath();
+    ctx.moveTo(0, h * 0.5);
+    ctx.lineTo(w, h * 0.5);
+    ctx.stroke();
+
+    // Two meridian seams
+    for (const x of [0, w * 0.5]) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, h);
+      ctx.stroke();
+    }
+
+    // Crisp subtle emblem stamp on 4 sides around equator so rolling always reveals 3D rotation
+    const stamp = document.createElement('canvas');
+    stamp.width = 128;
+    stamp.height = 128;
+    const sctx = stamp.getContext('2d')!;
+    sctx.fillStyle = pit.colourName === 'YELLOW' ? 'rgba(130, 88, 0, 0.28)' : 'rgba(255, 255, 255, 0.34)';
+    drawEmblem(sctx, pit.emblem, 64, 64, 34);
+
+    for (const frac of [0.125, 0.375, 0.625, 0.875]) {
+      const cx = w * frac;
+      const cy = h * 0.5;
+      ctx.strokeStyle =
+        pit.colourName === 'YELLOW' ? 'rgba(130, 88, 0, 0.22)' : 'rgba(255, 255, 255, 0.22)';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 38, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.drawImage(stamp, cx - 54, cy - 54, 108, 108);
+    }
   }
 
   const map = new THREE.CanvasTexture(c);
@@ -252,6 +352,64 @@ export function createArenaFloorTexture(theme?: ArenaThemeConfig): THREE.CanvasT
   ctx.beginPath();
   ctx.arc(half, half, 138, 0, Math.PI * 2);
   ctx.stroke();
+
+  // Distinct per-theme visual patterns so every unlocked Arena pops immediately!
+  if (theme?.id === 'neon') {
+    // CYBER ARCADE: unmistakable synthwave cyan & hot-magenta laser grid!
+    const step = 64;
+    ctx.strokeStyle = 'rgba(0, 240, 255, 0.26)';
+    ctx.lineWidth = 2.5;
+    for (let x = 0; x <= size; x += step) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, size);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(255, 64, 210, 0.24)';
+    for (let y = 0; y <= size; y += step) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(size, y);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(0, 245, 255, 0.55)';
+    ctx.lineWidth = 4;
+    for (const r of [140, 300, 440]) {
+      ctx.beginPath();
+      ctx.arc(half, half, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  } else if (theme?.id === 'lava') {
+    // LAVA PIT: molten orange glow rings + ember speckles
+    ctx.strokeStyle = 'rgba(255, 130, 30, 0.45)';
+    ctx.lineWidth = 5;
+    for (const r of [150, 295, 430]) {
+      ctx.beginPath();
+      ctx.arc(half, half, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    for (let i = 0; i < 64; i++) {
+      const a = (i * 2.39996) % (Math.PI * 2);
+      const d = 100 + ((i * 73) % 380);
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255, 210, 60, 0.45)' : 'rgba(255, 90, 20, 0.4)';
+      ctx.beginPath();
+      ctx.arc(half + Math.cos(a) * d, half + Math.sin(a) * d, 4 + (i % 5), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (theme?.id === 'candy') {
+    // CANDY POP: bright pastel polka-dot arcade floor!
+    const dotStep = 84;
+    const dotCols = ['rgba(255, 224, 102, 0.26)', 'rgba(115, 245, 255, 0.24)', 'rgba(255, 165, 220, 0.28)'];
+    let idx = 0;
+    for (let y = 42; y < size; y += dotStep) {
+      for (let x = 42; x < size; x += dotStep) {
+        ctx.fillStyle = dotCols[idx++ % dotCols.length];
+        ctx.beginPath();
+        ctx.arc(x, y, 14, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;

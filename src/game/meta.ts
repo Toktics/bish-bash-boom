@@ -223,9 +223,17 @@ export function getLeagueForTrophies(trophies: number): {
 
 export class MetaManager {
   public profile: MetaProfile;
+  public readonly isPreviewMode: boolean;
 
   constructor() {
+    this.isPreviewMode =
+      typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('preview') === '1';
     this.profile = this.load();
+    if (this.isPreviewMode) {
+      this.profile.unlockedArenas = ARENA_THEMES.map((a) => a.id);
+      this.profile.unlockedBallStyles = BALL_STYLES.map((b) => b.id);
+    }
   }
 
   private load(): MetaProfile {
@@ -266,6 +274,7 @@ export class MetaManager {
   }
 
   public save(): void {
+    if (this.isPreviewMode) return;
     sdk.writeStorage(META_KEY, JSON.stringify(this.profile));
   }
 

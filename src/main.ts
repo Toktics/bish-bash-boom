@@ -631,6 +631,7 @@ class BishBashBoomApp {
     document.getElementById('btn-copy-invite')!.addEventListener('click', async () => {
       const code = this.net.state.roomCode;
       if (!code) return;
+      this.net.pauseCountdownForFriends();
       const btn = document.getElementById('btn-copy-invite')!;
       const url = await sdk.createInviteUrl(code.toLowerCase());
       try {
@@ -970,7 +971,8 @@ class BishBashBoomApp {
 
     this.metaTopBarEl.classList.remove('hidden');
     const onResults = !this.resultsOverlay.classList.contains('hidden');
-    const showFullMeta = onResults || this.meta.profile.gamesPlayed > 0 || this.hasEnteredMatch;
+    const showFullMeta =
+      onResults || this.meta.isPreviewMode || this.meta.profile.gamesPlayed > 0 || this.hasEnteredMatch;
 
     document.getElementById('home-rank-pill')!.classList.toggle('hidden', !showFullMeta);
     document.getElementById('home-coin-pill')!.classList.toggle('hidden', !showFullMeta);
@@ -1156,9 +1158,15 @@ class BishBashBoomApp {
       startBtn.classList.add('hidden');
     } else if (st.status === 'lobby') {
       const humanCount = st.seats.filter((s) => s !== null).length;
-      statusEl.textContent = st.isHost
-        ? `${humanCount}/4 PLAYERS · AUTO-START IN ${st.countdown}s`
-        : `${humanCount}/4 PLAYERS · WAITING FOR HOST (${st.countdown}s)`;
+      if (st.countdown < 0) {
+        statusEl.textContent = st.isHost
+          ? `${humanCount}/4 PLAYERS · WAITING FOR FRIENDS`
+          : `${humanCount}/4 PLAYERS · WAITING FOR HOST`;
+      } else {
+        statusEl.textContent = st.isHost
+          ? `${humanCount}/4 PLAYERS · AUTO-START IN ${st.countdown}s`
+          : `${humanCount}/4 PLAYERS · WAITING FOR HOST (${st.countdown}s)`;
+      }
       codeEl.textContent = st.roomCode || '----';
       codeBar.classList.remove('hidden');
       startBtn.classList.toggle('hidden', !st.isHost);

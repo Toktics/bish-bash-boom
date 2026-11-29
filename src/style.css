@@ -2605,3 +2605,218 @@ canvas.custom-cursor-active {
     grid-template-columns: 1fr;
   }
 }
+
+/* Poki Compact Landscape & Small-Iframe Scaling (640x360, 836x470, Short Viewports) */
+@media (max-width: 760px), (max-height: 500px) {
+  .podium-meta-bar {
+    top: 8px;
+    left: 10px;
+    right: 10px;
+    gap: 6px;
+    flex-wrap: nowrap;
+  }
+  .podium-meta-bar .home-meta-right {
+    gap: 6px;
+    flex-wrap: nowrap;
+  }
+  .rank-pill {
+    height: 36px;
+    padding: 0 10px 0 8px;
+    gap: 6px;
+    border-radius: 12px;
+    border-width: 2.5px;
+  }
+  .rank-svg {
+    width: 20px;
+    height: 20px;
+  }
+  .rank-meta {
+    min-width: 76px;
+    gap: 2px;
+  }
+  .rank-name,
+  .rank-trophies {
+    font-size: 13px;
+    -webkit-text-stroke: 1.6px #09122e;
+  }
+  .rank-bar {
+    height: 5px;
+  }
+  .coin-pill {
+    height: 36px;
+    padding: 0 10px 0 8px;
+    gap: 5px;
+    font-size: 14px;
+    border-radius: 12px;
+    border-width: 2.5px;
+  }
+  .coin-img {
+    width: 19px;
+    height: 19px;
+  }
+  .meta-btn {
+    height: 36px;
+    padding: 0 10px;
+    gap: 5px;
+    font-size: 13px;
+    border-radius: 12px;
+    border-width: 2.5px;
+    -webkit-text-stroke: 1.8px #09122e;
+  }
+  .ui-svg {
+    width: 16px;
+    height: 16px;
+  }
+  .notif-dot {
+    width: 18px;
+    height: 18px;
+    font-size: 10px;
+    top: -6px;
+    right: -6px;
+  }
+  .icon-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 12px;
+    border-width: 2.5px;
+  }
+  .settings-cog-btn .cog-svg {
+    width: 18px;
+    height: 18px;
+  }
+  .timer-pill,
+  .streak-card {
+    height: 36px;
+    padding: 0 10px;
+    border-radius: 12px;
+    border-width: 2.5px;
+  }
+  #timer-text,
+  .mult-badge {
+    font-size: 20px;
+  }
+}
+
+/* Keep wrap allowed ONLY on narrow portrait phones (< 460px wide) where 5 pills cannot fit horizontally */
+@media (max-width: 460px) {
+  .podium-meta-bar {
+    flex-wrap: wrap;
+  }
+}
+
+/* Short-Height Scaling (e.g. Poki 640x360 & 836x470 desktop tiles) */
+@media (max-height: 480px) {
+  .home-overlay {
+    padding: 8px 12px;
+  }
+  .home-stage.clean-poki {
+    margin-top: 34px;
+    gap: 8px;
+  }
+  .home-logo {
+    width: min(200px, 32vw);
+    max-height: 27vh;
+    margin-bottom: 0;
+  }
+  .poki-card-row {
+    width: min(400px, 76vw);
+    gap: 12px;
+  }
+  .poki-mode-card {
+    border-radius: 18px;
+    border-width: 3.5px;
+  }
+  .poki-card-head {
+    padding: 7px 6px 5px;
+    font-size: 17px;
+    -webkit-text-stroke: 2.2px #09122e;
+  }
+  .poki-card-art {
+    height: 92px;
+  }
+  .card-hero {
+    height: 66px;
+  }
+  .card-ball-orb {
+    width: 34px;
+    height: 34px;
+  }
+  .multi-quad {
+    column-gap: 14px;
+    row-gap: 1px;
+  }
+  .card-mini {
+    height: 36px;
+  }
+  .card-4p {
+    font-size: 13px;
+    padding: 2px 6px 1px;
+  }
+  /* Compact Post-Match Podium on 640x360 */
+  .podium-stage {
+    margin-top: 34px;
+  }
+  .podium-headline {
+    font-size: 26px;
+    -webkit-text-stroke: 3.5px var(--ink);
+    margin-bottom: 4px;
+  }
+  .reward-ribbon {
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+  .reward-chip {
+    padding: 3px 11px;
+    font-size: 15px;
+    border-width: 2.5px;
+  }
+  .podium-pillars {
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .pillar-mascot {
+    height: 52px;
+    margin-bottom: -6px;
+  }
+  .pillar-block {
+    padding: 10px 6px 8px;
+    border-radius: 14px 14px 10px 10px;
+  }
+  .pillar-col.rank-1 .pillar-block { min-height: 86px; }
+  .pillar-col.rank-2 .pillar-block { min-height: 74px; }
+  .pillar-col.rank-3 .pillar-block { min-height: 64px; }
+  .pillar-col.rank-4 .pillar-block { min-height: 54px; }
+  .pillar-medal {
+    font-size: 11px;
+    min-width: 34px;
+    padding: 2px 7px 0;
+  }
+  .pillar-score {
+    font-size: 20px;
+    -webkit-text-stroke: 2px var(--ink);
+  }
+  .podium-actions {
+    gap: 8px;
+  }
+  .podium-actions .mode-btn.compact {
+    height: 42px;
+    padding: 0 14px;
+    border-radius: 12px;
+  }
+  .podium-actions .mode-title {
+    font-size: 15px;
+    -webkit-text-stroke: 2px #09122e;
+  }
+  /* Compact Multiplayer Lobby on 640x360 */
+  .multi-panel {
+    padding: 14px 16px;
+    gap: 8px;
+  }
+  .multi-seat {
+    padding: 6px;
+    gap: 3px;
+  }
+  .multi-seat img {
+    height: 38px;
+  }
+}

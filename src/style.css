@@ -2820,3 +2820,49 @@ canvas.custom-cursor-active {
     height: 38px;
   }
 }
+
+/* Live ?preview=1 QA Style Switcher Bar (Pinned at Top of Game Board, Never Shown to Normal Players) */
+.preview-bar {
+  position: fixed;
+  top: 66px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 50;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: 14px;
+  background: rgba(9, 18, 46, 0.9);
+  border: 3px solid #ffe033;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+  max-width: 96vw;
+}
+
+.preview-sep {
+  width: 2px;
+  height: 20px;
+  background: rgba(255, 255, 255, 0.25);
+  margin: 0 3px;
+}
+
+.preview-chip {
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 2px solid #09122e;
+  background: #1b367c;
+  color: #e6f0ff;
+  font-family: 'Outfit', system-ui, sans-serif;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.preview-chip.active {
+  background: #ffe033;
+  color: #09122e;
+}

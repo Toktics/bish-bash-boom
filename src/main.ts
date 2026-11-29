@@ -176,6 +176,10 @@ class BishBashBoomApp {
     this.updateMetaBarVisibility();
     this.spawnTitleShowcaseBalls();
 
+    if (this.meta.isPreviewMode) {
+      this.mountLivePreviewToolbar();
+    }
+
     // Render frame 0 synchronously so there is NEVER a blank WebGL flash before first rAF!
     this.arena.sync(this.sim, 0);
 
@@ -1146,6 +1150,42 @@ class BishBashBoomApp {
     this.popupLayer.innerHTML = '';
     this.firstFlickLayer.classList.add('hidden');
     this.arena.clearEffects();
+  }
+
+  private mountLivePreviewToolbar(): void {
+    const bar = document.createElement('div');
+    bar.id = 'preview-bar';
+    bar.className = 'preview-bar';
+    const renderBar = () => {
+      const arenaBtns = ARENA_THEMES.map(
+        (a) =>
+          `<button class="preview-chip${this.meta.profile.selectedArena === a.id ? ' active' : ''}" data-pa="${a.id}">${a.name}</button>`
+      ).join('');
+      const ballBtns = BALL_STYLES.map(
+        (b) =>
+          `<button class="preview-chip${this.meta.profile.selectedBallStyle === b.id ? ' active' : ''}" data-pb="${b.id}">${b.name}</button>`
+      ).join('');
+      bar.innerHTML = `${arenaBtns}<span class="preview-sep"></span>${ballBtns}`;
+
+      bar.querySelectorAll<HTMLButtonElement>('[data-pa]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.pa as typeof this.meta.profile.selectedArena;
+          this.meta.selectOrBuyArena(id);
+          this.arena.setArenaTheme(id);
+          renderBar();
+        });
+      });
+      bar.querySelectorAll<HTMLButtonElement>('[data-pb]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.pb as typeof this.meta.profile.selectedBallStyle;
+          this.meta.selectOrBuyBallStyle(id);
+          this.arena.setBallStyle(id);
+          renderBar();
+        });
+      });
+    };
+    renderBar();
+    document.getElementById('app')!.appendChild(bar);
   }
 
   private openMultiLobby(joinCode?: string): void {

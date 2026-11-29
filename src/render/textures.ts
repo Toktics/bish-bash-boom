@@ -81,98 +81,94 @@ export function createPlasticBallTextures(
   const ctx = c.getContext('2d')!;
 
   if (styleId === 'billiard') {
-    // Classic high-gloss pool ball: vibrant solid colour + crisp white stripe + numbered white circles!
+    // Classic high-gloss pool ball: unmistakable from BOTH top-down poles AND rolling equator!
     ctx.fillStyle = pit.hex;
     ctx.fillRect(0, 0, w, h);
 
-    // Bold white equatorial billiard stripe with crisp dark hairline edges
+    // Bold white equatorial pool stripe
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, h * 0.34, w, h * 0.32);
+    ctx.fillRect(0, h * 0.32, w, h * 0.36);
     ctx.fillStyle = '#09122e';
-    ctx.fillRect(0, h * 0.34 - 3, w, 3);
-    ctx.fillRect(0, h * 0.66, w, 3);
+    ctx.fillRect(0, h * 0.32 - 4, w, 4);
+    ctx.fillRect(0, h * 0.68, w, 4);
 
-    // 4 crisp white pool number circles around the equator (1=Red, 2=Yellow, 3=Green, 4=Blue)
+    // Crisp white polar caps (top & bottom of sphere — directly facing our top-down camera!)
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, w, 48);
+    ctx.fillRect(0, h - 48, w, 48);
+    ctx.fillStyle = '#09122e';
+    ctx.fillRect(0, 48, w, 5);
+    ctx.fillRect(0, h - 53, w, 5);
+
+    // 4 crisp white pool number circles around equator + bold numbers near poles
     const numLabel = String(pit.id + 1);
+    ctx.font = '900 58px Outfit, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
     for (const frac of [0.125, 0.375, 0.625, 0.875]) {
       const cx = w * frac;
-      const cy = h * 0.5;
+      // Equator circle + number
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
-      ctx.arc(cx, cy, 44, 0, Math.PI * 2);
+      ctx.arc(cx, h * 0.5, 42, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = '#09122e';
       ctx.lineWidth = 4;
       ctx.stroke();
-
       ctx.fillStyle = '#09122e';
-      ctx.font = '900 54px Outfit, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(numLabel, cx, cy + 3);
+      ctx.fillText(numLabel, cx, h * 0.5 + 3);
     }
   } else if (styleId === 'neon') {
-    // Blazing Tron / Neon Pulse: deep obsidian core with vivid glowing colour circuit bands!
-    ctx.fillStyle = '#0e1428';
+    // Blazing Tron / Neon Pulse: jet-black obsidian core with vivid glowing neon rings on POLES & EQUATOR!
+    ctx.fillStyle = '#070a14';
     ctx.fillRect(0, 0, w, h);
 
-    // Glowing colour outer bands + hot white inner laser core
-    ctx.strokeStyle = pit.hex;
-    ctx.lineWidth = 22;
-    ctx.beginPath();
-    ctx.moveTo(0, h * 0.5);
-    ctx.lineTo(w, h * 0.5);
-    ctx.stroke();
+    // Glowing neon latitude rings (visible straight from top-down AND rolling!)
+    for (const y of [28, 74, 128, 182, 228]) {
+      ctx.strokeStyle = pit.hex;
+      ctx.lineWidth = y === 128 ? 22 : 14;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+      ctx.stroke();
 
-    for (const x of [0, w * 0.5]) {
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = y === 128 ? 6 : 3.5;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+      ctx.stroke();
+    }
+
+    // 4 glowing vertical longitude laser lines (form a crisp neon crosshair right on the top pole!)
+    for (const x of [0, 128, 256, 384]) {
+      ctx.strokeStyle = pit.hex;
+      ctx.lineWidth = 14;
       ctx.beginPath();
       ctx.moveTo(x, 0);
       ctx.lineTo(x, h);
       ctx.stroke();
-    }
 
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.moveTo(0, h * 0.5);
-    ctx.lineTo(w, h * 0.5);
-    ctx.stroke();
-
-    // 4 glowing neon emblem nodes around the equator
-    const stamp = document.createElement('canvas');
-    stamp.width = 128;
-    stamp.height = 128;
-    const sctx = stamp.getContext('2d')!;
-    sctx.fillStyle = '#ffffff';
-    drawEmblem(sctx, pit.emblem, 64, 64, 32);
-
-    for (const frac of [0.125, 0.375, 0.625, 0.875]) {
-      const cx = w * frac;
-      const cy = h * 0.5;
-      ctx.fillStyle = '#0e1428';
-      ctx.beginPath();
-      ctx.arc(cx, cy, 42, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = pit.hex;
-      ctx.lineWidth = 10;
-      ctx.stroke();
       ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, h);
       ctx.stroke();
-      ctx.drawImage(stamp, cx - 44, cy - 44, 88, 88);
     }
   } else {
     ctx.fillStyle = pit.hex;
     ctx.fillRect(0, 0, w, h);
 
     if (styleId === 'chrome') {
-      // Liquid chrome reflection bands so metallic finish pops unmistakably
+      // High-contrast liquid chrome metallic horizon bands
       const cg = ctx.createLinearGradient(0, 0, 0, h);
-      cg.addColorStop(0, 'rgba(255, 255, 255, 0.52)');
-      cg.addColorStop(0.28, 'rgba(255, 255, 255, 0.08)');
-      cg.addColorStop(0.5, 'rgba(0, 0, 0, 0.28)');
-      cg.addColorStop(0.72, 'rgba(255, 255, 255, 0.35)');
-      cg.addColorStop(1, 'rgba(0, 0, 0, 0.32)');
+      cg.addColorStop(0, 'rgba(255, 255, 255, 0.85)');
+      cg.addColorStop(0.22, 'rgba(255, 255, 255, 0.25)');
+      cg.addColorStop(0.46, 'rgba(10, 14, 28, 0.55)');
+      cg.addColorStop(0.54, 'rgba(255, 255, 255, 0.92)');
+      cg.addColorStop(0.76, 'rgba(10, 14, 28, 0.45)');
+      cg.addColorStop(1, 'rgba(255, 255, 255, 0.75)');
       ctx.fillStyle = cg;
       ctx.fillRect(0, 0, w, h);
     }
@@ -355,25 +351,25 @@ export function createArenaFloorTexture(theme?: ArenaThemeConfig): THREE.CanvasT
 
   // Distinct per-theme visual patterns so every unlocked Arena pops immediately!
   if (theme?.id === 'neon') {
-    // CYBER ARCADE: unmistakable synthwave cyan & hot-magenta laser grid!
+    // CYBER ARCADE: bright, unmistakable synthwave cyan & hot-magenta laser grid!
     const step = 64;
-    ctx.strokeStyle = 'rgba(0, 240, 255, 0.26)';
-    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = 'rgba(0, 245, 255, 0.52)';
+    ctx.lineWidth = 3.5;
     for (let x = 0; x <= size; x += step) {
       ctx.beginPath();
       ctx.moveTo(x, 0);
       ctx.lineTo(x, size);
       ctx.stroke();
     }
-    ctx.strokeStyle = 'rgba(255, 64, 210, 0.24)';
+    ctx.strokeStyle = 'rgba(255, 56, 215, 0.48)';
     for (let y = 0; y <= size; y += step) {
       ctx.beginPath();
       ctx.moveTo(0, y);
       ctx.lineTo(size, y);
       ctx.stroke();
     }
-    ctx.strokeStyle = 'rgba(0, 245, 255, 0.55)';
-    ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(0, 250, 255, 0.85)';
+    ctx.lineWidth = 5;
     for (const r of [140, 300, 440]) {
       ctx.beginPath();
       ctx.arc(half, half, r, 0, Math.PI * 2);

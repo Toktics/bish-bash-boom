@@ -46,6 +46,8 @@ export interface PitConfig {
 }
 
 export interface BallEntity {
+  /** Client-only presentation pose. Never packed into an authoritative snapshot. */
+  visual?: { lx: number; lz: number; y: number; rotX: number; rotZ: number; flightT?: number };
   id: number;
   kind: BallKind;
   /** For normal & giant balls, the matching destination pit colour. For bomb/golden, null. */

@@ -15,6 +15,7 @@ export class BrawlInput {
   private groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.5);
   private pointerNDC = new THREE.Vector2();
   private hitPoint = new THREE.Vector3();
+  private bounds: DOMRect | null = null;
 
   private activePointerId: number | null = null;
   private activePointerType: string = 'mouse';
@@ -41,6 +42,7 @@ export class BrawlInput {
     window.addEventListener('pointerup', this.onPointerUp);
     window.addEventListener('pointercancel', this.onPointerUp);
     window.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('resize', () => { this.bounds = null; });
   }
 
   private requestLaunch(ballId: number, fromPit: PitId, toPit: PitId): boolean {
@@ -134,8 +136,9 @@ export class BrawlInput {
     let bestScore = grabRad;
     for (const b of this.sim.balls) {
       if (!this.isBallGrabbable(b, humanId)) continue;
-      const wx = humanPit.x + b.lx;
-      const wz = humanPit.z + b.lz;
+      const pose = b.visual ?? b;
+      const wx = humanPit.x + pose.lx;
+      const wz = humanPit.z + pose.lz;
       // Give bombs a generous grab priority bonus so clicking near a bomb always grabs the bomb!
       const d = Math.hypot(pt.x - wx, pt.z - wz) - (b.kind === 'bomb' ? 0.45 : 0);
       if (d < bestScore) {
@@ -159,7 +162,7 @@ export class BrawlInput {
   };
 
   private getWorldPoint(e: PointerEvent): THREE.Vector3 | null {
-    const rect = this.domElement.getBoundingClientRect();
+    const rect = this.bounds ??= this.domElement.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
     this.pointerNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     this.pointerNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;

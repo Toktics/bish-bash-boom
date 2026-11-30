@@ -101,7 +101,6 @@ class BishBashBoomApp {
   private seenFfaTeach = sdk.readStorage(TEACH_FFA_KEY) === '1';
   private seenFirstFlick = sdk.readStorage(TEACH_FLICK_KEY) === '1';
   private lastMult = 1;
-  private hitstopTimer = 0;
   private lastFrameTime = performance.now();
 
   private activeMode: MatchConfig['mode'] = 'solo';
@@ -190,6 +189,7 @@ class BishBashBoomApp {
       this.syncGameplayEvent();
     });
     window.addEventListener('pagehide', () => this.net.disconnect());
+    window.addEventListener('pageshow', event => { if (event.persisted) this.returnToHome(); });
     this.refreshHomeMetaUI();
     this.updateMetaBarVisibility();
     this.spawnTitleShowcaseBalls();
@@ -1324,7 +1324,6 @@ class BishBashBoomApp {
 
     this.clearTransientUI();
     this.lastMult = 1;
-    this.hitstopTimer = 0;
     this.hubOverrideUntil = 0;
     this.pausedForTeach = false;
     this.pausedForSettings = false;
@@ -1367,14 +1366,13 @@ class BishBashBoomApp {
     opts: { isNum?: boolean; hold?: boolean; durationMs?: number } = {}
   ): void {
     if (this.burstTimeout !== null) window.clearTimeout(this.burstTimeout);
-    // Reset class + force reflow BEFORE applying active class so consecutive bursts (BISH -> BASH -> BOOM) ALWAYS animate!
-    this.centerBurstEl.className = 'center-burst hidden';
-    void this.centerBurstEl.offsetWidth;
+    // Restart the animation without reading layout synchronously.
     this.centerBurstEl.textContent = text;
     this.centerBurstEl.style.color = color;
     this.centerBurstEl.className = `center-burst${opts.isNum ? ' countdown-num' : ''}${
       opts.hold ? ' hold' : ''
     }`;
+    for (const animation of this.centerBurstEl.getAnimations()) { animation.currentTime = 0; animation.play(); }
     const ms = opts.durationMs ?? (opts.hold ? 1750 : 560);
     this.burstTimeout = window.setTimeout(() => {
       this.centerBurstEl.classList.add('hidden');
@@ -1386,8 +1384,6 @@ class BishBashBoomApp {
     this.hubTextEl.textContent = text;
     this.hubTextEl.style.color = color;
     this.hubOverrideUntil = performance.now() + holdMs;
-    this.centerHubEl.classList.remove('pop');
-    void this.centerHubEl.offsetWidth;
     this.centerHubEl.classList.add('pop');
     if (this.hubPopTimer !== null) window.clearTimeout(this.hubPopTimer);
     this.hubPopTimer = window.setTimeout(() => {
@@ -1540,7 +1536,6 @@ class BishBashBoomApp {
           break;
 
         case 'bomb_explode':
-          this.hitstopTimer = 0.04; // 40ms AAA hitstop impact freeze!
           this.setMascotMoodOverride(ev.pitId, 'soot', 3200);
           this.arena.spawnBurst(ev.worldX, ev.worldZ, '#ff6a00', 28, true);
           this.arena.spawnRipple(ev.worldX, ev.worldZ, '#ff5500', true);
@@ -1555,7 +1550,6 @@ class BishBashBoomApp {
           break;
 
         case 'clean_sweep':
-          this.hitstopTimer = 0.035;
           this.setMascotMoodOverride(ev.pitId, 'cheer', 1800);
           this.arena.spawnBurst(ev.worldX, ev.worldZ, '#7cffb2', 26, true);
           this.arena.spawnRipple(ev.worldX, ev.worldZ, '#7cffb2', true);
@@ -1575,22 +1569,27 @@ class BishBashBoomApp {
     }
   }
 
+  private positionHud(element: HTMLElement, x: number, y: number): void {
+    const left = `${Math.round(x * 100) / 100}px`;
+    const top = `${Math.round(y * 100) / 100}px`;
+    if (element.style.left !== left) element.style.left = left;
+    if (element.style.top !== top) element.style.top = top;
+  }
+
   private syncHudPositions(): void {
     const centerPos = this.arena.getCenterHubScreenAnchor();
-    this.centerHubEl.style.left = `${centerPos.x}px`;
-    this.centerHubEl.style.top = `${centerPos.y}px`;
+    this.positionHud(this.centerHubEl, centerPos.x, centerPos.y);
 
     for (let i = 0; i < 4; i++) {
       const anchor = this.arena.getPitScreenAnchor(i as PitId);
       const el = this.pitBadgeEls[i];
-      el.style.left = `${anchor.x}px`;
-      el.style.top = `${anchor.y}px`;
+      this.positionHud(el, anchor.x, anchor.y);
     }
   }
 
   private updateHUD(): void {
     const rem = Math.ceil(this.sim.getTimeRemaining());
-    this.timerTextEl.textContent = String(rem);
+    if (this.timerTextEl.textContent !== String(rem)) this.timerTextEl.textContent = String(rem);
     this.timerRingEl.classList.toggle('urgent', rem <= 10 && this.sim.isPlayable());
     this.timerRingEl.classList.toggle('ffa', this.sim.diagonalsOpen);
 
@@ -1598,19 +1597,21 @@ class BishBashBoomApp {
 
     if (performance.now() > this.hubOverrideUntil && this.sim.isPlayable()) {
       if (this.sim.diagonalsOpen) {
-        this.hubIconEl.textContent = this.sim.phase === 'frenzy' ? '🔥' : '⚡';
-        this.hubTextEl.textContent = this.sim.phase === 'frenzy' ? 'FRENZY!' : 'ALL OPEN';
+        const icon = this.sim.phase === 'frenzy' ? '🔥' : '⚡';
+        const text = this.sim.phase === 'frenzy' ? 'FRENZY!' : 'ALL OPEN';
+        if (this.hubIconEl.textContent !== icon) this.hubIconEl.textContent = icon;
+        if (this.hubTextEl.textContent !== text) this.hubTextEl.textContent = text;
         this.hubTextEl.style.color = '#ffe033';
       } else {
-        this.hubIconEl.textContent = '🔒';
-        this.hubTextEl.textContent = 'LOCKED';
+        if (this.hubIconEl.textContent !== '🔒') this.hubIconEl.textContent = '🔒';
+        if (this.hubTextEl.textContent !== 'LOCKED') this.hubTextEl.textContent = 'LOCKED';
         this.hubTextEl.style.color = '#a6bcf0';
       }
     }
 
     const human = this.sim.players[this.sim.humanPitId];
-    this.streakCountEl.textContent = `${human.streak} STREAK`;
-    this.multBadgeEl.textContent = `×${human.multiplier}`;
+    if (this.streakCountEl.textContent !== `${human.streak} STREAK`) this.streakCountEl.textContent = `${human.streak} STREAK`;
+    if (this.multBadgeEl.textContent !== `×${human.multiplier}`) this.multBadgeEl.textContent = `×${human.multiplier}`;
     this.streakCardEl.classList.toggle('hot', human.multiplier >= 3 && human.multiplier < 5);
     this.streakCardEl.classList.toggle('blazing', human.multiplier >= 5);
 
@@ -1682,7 +1683,7 @@ class BishBashBoomApp {
       }
 
       const scoreEl = el.querySelector('[data-score]')!;
-      scoreEl.textContent = String(p.score);
+      if (scoreEl.textContent !== String(p.score)) scoreEl.textContent = String(p.score);
     }
   }
 
@@ -1828,7 +1829,7 @@ class BishBashBoomApp {
           id: col.dataset.podiumId || 'podium',
           x: rect.left + rect.width * 0.5,
           y: rect.top + rect.height * 0.5,
-          radius: (img.offsetHeight || rect.height) * 0.5,
+          radius: rect.height * 0.5,
           mood: (col.dataset.podiumMood as MascotMood) || 'idle',
         });
       });
@@ -1845,7 +1846,7 @@ class BishBashBoomApp {
           id: `pit-${i}`,
           x: rect.left + rect.width * 0.5,
           y: rect.top + rect.height * 0.5,
-          radius: (img.offsetHeight || rect.height) * 0.5,
+          radius: rect.height * 0.5,
           mood: this.pitCurrentMood[i],
         });
       }
@@ -1914,13 +1915,8 @@ class BishBashBoomApp {
     const dt = Math.max(0, Math.min(0.05, (now - this.lastFrameTime) / 1000));
     this.lastFrameTime = now;
 
-    if (this.hitstopTimer > 0) {
-      this.hitstopTimer = Math.max(0, this.hitstopTimer - dt);
-      this.arena.sync(this.sim, 0);
-      this.mascotFx.updateAndDraw(this.collectMascotFxAnchors(), 0);
-      requestAnimationFrame(this.loop);
-      return;
-    }
+    // Batch DOM reads before gameplay/HUD writes to avoid a layout flush after every update.
+    const fxAnchors = this.collectMascotFxAnchors();
 
     const isPaused = this.pausedForTeach || this.pausedForSettings || this.pausedForNetwork;
     if (!isPaused) {
@@ -1954,7 +1950,7 @@ class BishBashBoomApp {
       this.updateHUD();
     }
 
-    this.mascotFx.updateAndDraw(this.collectMascotFxAnchors(), isPaused ? 0 : dt);
+    this.mascotFx.updateAndDraw(fxAnchors, isPaused ? 0 : dt);
     requestAnimationFrame(this.loop);
   };
 }

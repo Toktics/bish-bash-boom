@@ -1,4 +1,5 @@
 import type { MascotMood } from '../game/types';
+import { currentRenderBudget } from './budget';
 
 export interface MascotAnchor {
   id: string;
@@ -90,7 +91,7 @@ export class MascotFXCanvas {
   }
 
   private resize = (): void => {
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.dpr = currentRenderBudget().pixelRatio;
     this.width = window.innerWidth;
     this.height = window.innerHeight;
     this.canvas.width = Math.round(this.width * this.dpr);

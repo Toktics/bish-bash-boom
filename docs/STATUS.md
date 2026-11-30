@@ -1,5 +1,9 @@
 # Bish Bash Boom current status
 
+30 November 2026 — preflight fixes verified locally; deployment verification pending. See [current preflight](preflight-2026-11-30/PREFLIGHT.md). 21 tests and full paced 2–4 human WebRTC rounds pass; all three ZIPs rebuilt and verified. Mobile hitch source fixes are implemented, but the affected physical phone has not been retested. No publisher submission made.
+
+## Historical release evidence — superseded by current preflight
+
 30 November 2026 — multiplayer submission demo deployed and verified at https://toktics.github.io/bish-bash-boom/. Release source is `6a1164b68c5f34e36dff9163cff973baa4feb279`; deployment run `46369576508` passed its build, 13 tests and deployment. All 55 live files match the packaged demo byte for byte; evidence is in `audit-2026-11-30/fix-live-verification.json`. Martin's current goal is publisher submission; portal account configuration is deferred until acceptance.
 
 ## Multiplayer behavior

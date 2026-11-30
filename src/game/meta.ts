@@ -145,6 +145,19 @@ export interface RoundRewardSummary {
 
 const META_KEY = 'bbb_meta_profile_v2';
 
+function validQuest(value: unknown): value is QuestItem {
+  if (!value || typeof value !== 'object') return false;
+  const q = value as Partial<QuestItem>;
+  return typeof q.id === 'string' && q.id.length <= 100 && typeof q.label === 'string' && q.label.length <= 120
+    && !/[<>&]/.test(q.label) && ['matches', 'bombs', 'streak', 'sweeps', 'wins'].includes(q.kind ?? '')
+    && [q.target, q.progress, q.reward].every(n => typeof n === 'number' && Number.isFinite(n) && n >= 0)
+    && (q.target ?? 0) > 0 && typeof q.claimed === 'boolean';
+}
+
+function savedCounter(value: unknown, fallback = 0): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.floor(value) : fallback;
+}
+
 function makeStarterQuests(): QuestItem[] {
   return [
     {
@@ -241,18 +254,22 @@ export class MetaManager {
     if (raw) {
       try {
         const parsed = JSON.parse(raw) as Partial<MetaProfile>;
+        const arenas = ARENA_THEMES.map(a => a.id);
+        const balls = BALL_STYLES.map(b => b.id);
+        const unlockedArenas = [...new Set<ArenaThemeId>(['cobalt', ...(Array.isArray(parsed.unlockedArenas) ? parsed.unlockedArenas.filter(id => arenas.includes(id)) : [])])];
+        const unlockedBallStyles = [...new Set<BallStyleId>(['plastic', ...(Array.isArray(parsed.unlockedBallStyles) ? parsed.unlockedBallStyles.filter(id => balls.includes(id)) : [])])];
         return {
-          coins: typeof parsed.coins === 'number' ? parsed.coins : 100,
-          trophies: typeof parsed.trophies === 'number' ? parsed.trophies : 0,
-          wins: typeof parsed.wins === 'number' ? parsed.wins : 0,
-          gamesPlayed: typeof parsed.gamesPlayed === 'number' ? parsed.gamesPlayed : 0,
-          bestScore: typeof parsed.bestScore === 'number' ? parsed.bestScore : 0,
-          selectedPit: (parsed.selectedPit ?? 2) as PitId,
-          selectedArena: parsed.selectedArena ?? 'cobalt',
-          selectedBallStyle: parsed.selectedBallStyle ?? 'plastic',
-          unlockedArenas: Array.isArray(parsed.unlockedArenas) ? parsed.unlockedArenas : ['cobalt'],
-          unlockedBallStyles: Array.isArray(parsed.unlockedBallStyles) ? parsed.unlockedBallStyles : ['plastic'],
-          quests: Array.isArray(parsed.quests) && parsed.quests.length === 3 ? parsed.quests : makeStarterQuests(),
+          coins: savedCounter(parsed.coins, 100),
+          trophies: savedCounter(parsed.trophies),
+          wins: savedCounter(parsed.wins),
+          gamesPlayed: savedCounter(parsed.gamesPlayed),
+          bestScore: savedCounter(parsed.bestScore),
+          selectedPit: Number.isInteger(parsed.selectedPit) && (parsed.selectedPit ?? -1) >= 0 && (parsed.selectedPit ?? 4) <= 3 ? parsed.selectedPit! : 2,
+          selectedArena: parsed.selectedArena && unlockedArenas.includes(parsed.selectedArena) ? parsed.selectedArena : 'cobalt',
+          selectedBallStyle: parsed.selectedBallStyle && unlockedBallStyles.includes(parsed.selectedBallStyle) ? parsed.selectedBallStyle : 'plastic',
+          unlockedArenas,
+          unlockedBallStyles,
+          quests: Array.isArray(parsed.quests) && parsed.quests.length === 3 && parsed.quests.every(validQuest) ? parsed.quests : makeStarterQuests(),
         };
       } catch {
         // Corrupted storage fallback

@@ -2,7 +2,7 @@
 
 ## In progress
 
-None.
+- [ ] Thorough submission preflight and mobile smoothness — one session. Done when identified correctness/performance faults have regression coverage, all builds pass, the complete 2–4 player flow is checked, and desktop plus mobile-emulated runtime evidence and physical-device limitations are recorded.
 
 ## Next
 

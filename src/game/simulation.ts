@@ -1004,12 +1004,26 @@ export class BrawlSimulation {
       p.stunTimer = sp[3];
       p.rimRecoil = sp[4];
     }
-    this.balls = snap.balls.map(unpackBall);
+    const previous = new Map(this.balls.map(ball => [ball.id, ball]));
+    this.balls = snap.balls.map(compact => {
+      const ball = unpackBall(compact);
+      const old = previous.get(ball.id);
+      const samePit = old?.pitId === ball.pitId && old.kind === ball.kind;
+      const sameFlight = old?.flight && ball.flight && old.flight.fromPit === ball.flight.fromPit
+        && old.flight.toPit === ball.flight.toPit;
+      const pose = samePit && old ? (old.visual ?? old) : ball;
+      ball.visual = {
+        lx: pose.lx, lz: pose.lz, y: pose.y, rotX: pose.rotX, rotZ: pose.rotZ,
+        flightT: sameFlight ? (old?.visual?.flightT ?? old?.flight?.t) : ball.flight?.t,
+      };
+      return ball;
+    });
   }
 
   /** Remote Client: smoothly interpolate flying ball arcs between 20 Hz host snapshots */
   public stepClientVisuals(dt: number): void {
     const clampedDt = Math.min(dt, 0.05);
+    const blend = 1 - Math.exp(-clampedDt / 0.035);
     for (const p of this.players) {
       if (p.rimFlash > 0) p.rimFlash = Math.max(0, p.rimFlash - clampedDt * 2.2);
       if (p.rimRecoil > 0) p.rimRecoil = Math.max(0, p.rimRecoil - clampedDt * 3.6);
@@ -1018,6 +1032,19 @@ export class BrawlSimulation {
       if (b.state === 'flying' && b.flight) {
         b.flight.t = Math.min(1, b.flight.t + clampedDt / b.flight.duration);
       }
+      if (b.visual && this.grabbedBallId !== b.id) {
+        const pose = b.visual;
+        pose.lx += (b.lx - pose.lx) * blend;
+        pose.lz += (b.lz - pose.lz) * blend;
+        pose.y += (b.y - pose.y) * blend;
+        pose.rotX += (b.rotX - pose.rotX) * blend;
+        pose.rotZ += (b.rotZ - pose.rotZ) * blend;
+        if (b.flight) {
+          const oldT = pose.flightT ?? b.flight.t;
+          pose.flightT = Math.min(1, Math.max(oldT, oldT + (b.flight.t - oldT) * blend));
+        }
+      }
+      if (b.kind === 'bomb') b.fuseRemaining = Math.max(0, b.fuseRemaining - clampedDt);
       if (Math.abs(b.squash) > 0.005) {
         b.squash *= Math.pow(0.06, clampedDt);
       }

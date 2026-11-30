@@ -1,0 +1,33 @@
+
+> boing-ball-brawl@0.1.0 test
+> node --test tests/*.test.mjs
+
+✔ friend codes preserve canonical uppercase and structured failures remain useful (0.929292ms)
+✔ three human seats leave exactly one bot, which takes over a departed seat (1.22675ms)
+✔ only the host can start or send authoritative data; malformed payloads are ignored (0.476084ms)
+✔ rematch retains the room and seats; late arrivals are rejected (0.260583ms)
+✔ host pause blocks launches and resumes; invalid destinations never reach simulation (0.2435ms)
+✔ lobby leadership survives host exit without moving rooms (0.1465ms)
+✔ followers request a fresh roster when a new leader packet arrives after its first roster (0.711791ms)
+✔ 60 complete simulation rounds emit valid protocol data and finite rankings (733.988041ms)
+✔ demo grants no ad rewards and production query cannot unlock cosmetics (0.693542ms)
+✔ Poki ads reward only success, lock overlapping requests and suppress gameplay events (0.377791ms)
+✔ CrazyGames initializes before integration and reads platform invites and mute changes (0.225375ms)
+✔ loading finish is delivered once even when the game loads before SDK initialization (0.064083ms)
+✔ room updates wait for an advertisement to finish (0.074083ms)
+✔ paused keyboard input cannot launch a ball and pointer cancellation never flicks it (0.330459ms)
+✔ remote presentation moves between snapshots without changing authoritative position or score (0.398375ms)
+✔ mobile rendering has a bounded pixel and effects budget while preserving low-DPR resolution (0.052958ms)
+✔ gauge geometries stay reusable and burning a fuse never replaces its GPU attributes (1.931792ms)
+✔ repeated particle bursts and round resets reuse a bounded set of meshes (1.390833ms)
+✔ Netlib page lifecycle replacement covers both registration and cleanup (4.814041ms)
+✔ blocked storage remains playable; valid progress and purchases survive reload (0.386833ms)
+✔ malformed save data cannot crash quest rendering or equip an unknown item (0.088792ms)
+ℹ tests 21
+ℹ suites 0
+ℹ pass 21
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 899.418708

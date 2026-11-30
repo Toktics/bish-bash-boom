@@ -6,6 +6,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
+import * as THREE from 'three';
+import { readFile } from 'node:fs/promises';
+import { netlibPageLifecycle } from '../scripts/netlib-lifecycle.mjs';
 
 const out = join(await mkdtemp(join(tmpdir(), 'bbb-tests-')), 'game.mjs');
 await build({ stdin: { contents: `
@@ -17,9 +20,12 @@ await build({ stdin: { contents: `
  export { ROUND_TWISTS,getValidTargets } from './src/game/constants';
  export { isNetMessage } from './src/game/protocol';
  export { BrawlInput } from './src/render/input';
+ export { renderBudget } from './src/render/budget';
+ export { createPitGauges,burnFuse,FUSE_STEPS,FUSE_RADIAL_SEGMENTS } from './src/render/geometry';
+ export { ArenaScene } from './src/render/scene';
 `, resolveDir: process.cwd() }, bundle: true, platform: 'node', format: 'esm', outfile: out,
  define: { 'import.meta.env': JSON.stringify({ DEV: false, VITE_PLATFORM: 'demo' }) } });
-const { BrawlSimulation, BotController, MultiplayerClient, PlatformSDK, MetaManager, ROUND_TWISTS, getValidTargets, isNetMessage, BrawlInput } = await import(pathToFileURL(out));
+const { BrawlSimulation, BotController, MultiplayerClient, PlatformSDK, MetaManager, ROUND_TWISTS, getValidTargets, isNetMessage, BrawlInput, renderBudget, createPitGauges, burnFuse, FUSE_STEPS, FUSE_RADIAL_SEGMENTS, ArenaScene } = await import(pathToFileURL(out));
 globalThis.window = { setTimeout, clearTimeout, setInterval, clearInterval, location: { href: 'https://example.com/game/?preview=1', search: '?preview=1' } };
 
 class FakeNetwork extends EventEmitter {
@@ -136,6 +142,18 @@ test('lobby leadership survives host exit without moving rooms', async () => {
   assert.equal(f.client.state.roomCode,'ABCD'); f.client.disconnect();
 });
 
+test('followers request a fresh roster when a new leader packet arrives after its first roster', async () => {
+  const f=await fixture('follower','old-host','ABCD');
+  f.net.receive('old-host',{t:'roster',seats:['new-host','follower','old-host',null],status:'lobby',round:0,paused:false});
+  const roster={t:'roster',seats:['new-host','follower',null,null],status:'lobby',round:0,paused:false};
+  f.net.receive('new-host',roster); // It is correct to reject a sender before election is confirmed.
+  f.net.currentLeader='new-host';f.net.emit('leader','new-host');
+  assert(f.net.sent.some(p=>p.id==='new-host'&&p.msg.t==='hello'));
+  f.net.receive('new-host',roster);
+  assert.equal(f.client.getHumanSeatSet().size,2);assert.equal(f.client.state.seats.includes('old-host'),false);
+  f.client.disconnect();
+});
+
 test('60 complete simulation rounds emit valid protocol data and finite rankings', () => {
   for (let seed=1; seed<=60; seed++) {
     const cfg={seed,isDaily:false,humanPitId:2,mode:'solo',twist:ROUND_TWISTS[seed%3]};
@@ -226,4 +244,87 @@ test('paused keyboard input cannot launch a ball and pointer cancellation never 
   assert.equal(launches,1);assert.equal(input.grabbedBallId,null);
   delete globalThis.document;delete globalThis.HTMLInputElement;delete globalThis.HTMLTextAreaElement;
   delete window.addEventListener;
+});
+
+test('remote presentation moves between snapshots without changing authoritative position or score', () => {
+  const cfg={seed:2,isDaily:false,humanPitId:2,mode:'multiplayer',twist:ROUND_TWISTS[1]};
+  const host=new BrawlSimulation(cfg);host.startMatch(cfg,true);host.awaitingFirstFlick=false;
+  host.phase='pressure';host.balls[0].state='in_pit';host.balls[0].lx=0;
+  const remote=new BrawlSimulation(cfg);remote.applyNetworkSnapshot(host.buildNetworkSnapshot());
+  host.balls[0].lx=1;host.players[2].score=100;
+  remote.applyNetworkSnapshot(host.buildNetworkSnapshot());
+  assert.equal(remote.balls[0].lx,1);assert.equal(remote.balls[0].visual.lx,0);
+  remote.stepClientVisuals(1/60);
+  assert(remote.balls[0].visual.lx>0&&remote.balls[0].visual.lx<1);
+  assert.equal(remote.balls[0].lx,1);assert.equal(remote.players[2].score,100);
+  for(let i=0;i<20;i++)remote.stepClientVisuals(1/60);
+  assert(remote.balls[0].visual.lx>0.999);
+  assert(host.launchBall(host.balls[0].id,2,0));host.balls[0].flight.t=0.4;
+  remote.applyNetworkSnapshot(host.buildNetworkSnapshot());
+  for(let i=0;i<5;i++)remote.stepClientVisuals(1/60);
+  const t=remote.balls[0].visual.flightT;
+  host.balls[0].flight.t=0.41;remote.applyNetworkSnapshot(host.buildNetworkSnapshot());remote.stepClientVisuals(1/60);
+  assert(remote.balls[0].visual.flightT>=t,'new snapshots must not rewind the displayed flight');
+  assert.equal('visual' in remote.buildNetworkSnapshot().balls[0],false);
+});
+
+test('mobile rendering has a bounded pixel and effects budget while preserving low-DPR resolution', () => {
+  assert.equal(renderBudget(360,640,3,true).pixelRatio,1.5);
+  assert.equal(renderBudget(360,640,1,true).pixelRatio,1);
+  assert.equal(renderBudget(1024,1366,2,true).shadowSize,1024);
+  assert(renderBudget(360,640,3,true).particles<renderBudget(360,640,3,false).particles);
+  assert.equal(renderBudget(1000,700,2,false).pixelRatio,2);
+});
+
+test('gauge geometries stay reusable and burning a fuse never replaces its GPU attributes', () => {
+  const gauges=createPitGauges();assert.equal(gauges.length,15);
+  for(const g of gauges)assert([...g.attributes.position.array].every(Number.isFinite));
+  const curve=new THREE.QuadraticBezierCurve3(new THREE.Vector3(0,.08,0),new THREE.Vector3(.14,.5,-.05),new THREE.Vector3(.52,.56,-.18));
+  const tube=new THREE.TubeGeometry(curve,FUSE_STEPS,.065,FUSE_RADIAL_SEGMENTS,false);
+  const position=tube.attributes.position,index=tube.index;
+  for(let bucket=20;bucket>=0;bucket--){burnFuse(tube,bucket);assert.equal(tube.attributes.position,position);assert.equal(tube.index,index);assert.equal(tube.drawRange.count,bucket*FUSE_RADIAL_SEGMENTS*6);}
+  assert(tube.drawRange.count<=tube.index.count);
+  tube.dispose();gauges.forEach(g=>g.dispose());
+});
+
+test('repeated particle bursts and round resets reuse a bounded set of meshes', () => {
+  const arena=Object.create(ArenaScene.prototype);
+  const geometry=new THREE.SphereGeometry(.15,10,8),material=new THREE.MeshBasicMaterial();
+  const pool=Array.from({length:8},()=>({mesh:new THREE.Mesh(geometry,material),sharedMat:true,life:0}));
+  const ids=new Set(pool.map(p=>p.mesh.uuid));
+  Object.assign(arena,{particlePool:pool,particles:[],ripples:[],burstMaterialCache:new Map(),scene:new THREE.Scene(),camera:new THREE.PerspectiveCamera(),baseCamPos:new THREE.Vector3(),bombLightPool:[]});
+  for(let round=0;round<20;round++) {
+    arena.spawnBurst(0,0,'#ff0000',28,true);assert.equal(arena.particles.length,8);assert.equal(arena.particlePool.length,0);
+    assert(arena.particles.every(p=>ids.has(p.mesh.uuid)));
+    arena.clearEffects();assert.equal(arena.particles.length,0);assert.equal(arena.particlePool.length,8);assert.equal(arena.scene.children.length,0);
+  }
+  geometry.dispose();material.dispose();for(const m of arena.burstMaterialCache.values())m.dispose();
+});
+
+test('Netlib page lifecycle replacement covers both registration and cleanup', async () => {
+  const original=await readFile('node_modules/@poki/netlib/dist/netlib.js','utf8');
+  const rewritten=netlibPageLifecycle(original);
+  assert.notEqual(original,rewritten);
+  assert.equal(rewritten.includes("window.addEventListener('unload', this.unloadListener)"),false);
+  assert.equal(rewritten.includes("window.removeEventListener('unload', this.unloadListener)"),false);
+  assert(rewritten.includes("window.addEventListener('pagehide', this.unloadListener)"));
+  assert(rewritten.includes("window.removeEventListener('pagehide', this.unloadListener)"));
+});
+
+test('blocked storage remains playable; valid progress and purchases survive reload', () => {
+  window.localStorage={getItem(){throw Error('blocked')},setItem(){throw Error('blocked')}};
+  const meta=new MetaManager();
+  assert.doesNotThrow(()=>meta.recordMatchResult({rank:1,finalScore:100,matches:20,bombEscapes:4,maxStreak:5,cleanSweeps:1}));
+  assert.equal(meta.profile.gamesPlayed,1);assert.equal(meta.countClaimableQuests(),3);
+  const data=new Map();window.localStorage={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)};
+  const saved=new MetaManager();saved.addBonusCoins(1000);assert(saved.selectOrBuyArena('lava'));assert(saved.selectOrBuyBallStyle('chrome'));
+  const restored=new MetaManager();assert.equal(restored.profile.coins,saved.profile.coins);assert.equal(restored.profile.selectedArena,'lava');assert.equal(restored.profile.selectedBallStyle,'chrome');
+  delete window.localStorage;
+});
+
+test('malformed save data cannot crash quest rendering or equip an unknown item', () => {
+  window.localStorage={getItem:()=>JSON.stringify({coins:-1,quests:[null,{},'bad'],selectedPit:99,selectedArena:'missing',unlockedArenas:['bad'],unlockedBallStyles:[null]}),setItem(){}};
+  const meta=new MetaManager();assert.equal(meta.profile.coins,100);assert.equal(meta.profile.selectedPit,2);assert.equal(meta.profile.selectedArena,'cobalt');assert.equal(meta.profile.quests.length,3);assert.equal(meta.countClaimableQuests(),0);
+  assert.doesNotThrow(()=>meta.recordMatchResult({rank:2,finalScore:50,matches:1,bombEscapes:0,maxStreak:1,cleanSweeps:0}));
+  delete window.localStorage;
 });

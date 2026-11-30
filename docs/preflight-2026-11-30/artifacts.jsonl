@@ -1,0 +1,3 @@
+{"artifact": "bish-bash-boom-submission.zip", "build": "dist", "files": 55, "bytes": 2209107, "sha256": "8f2631259a0bd624c14eb89ebd4144e38de65051227b5afe25acbf2a359c2556"}
+{"artifact": "bish-bash-boom-poki.zip", "build": "dist-poki", "files": 55, "bytes": 2209103, "sha256": "e13332d31980c79bcd37d025f5d1702a7833312055766e9a9a4270743e919854"}
+{"artifact": "bish-bash-boom-crazygames.zip", "build": "dist-crazygames", "files": 55, "bytes": 2209105, "sha256": "9cb7ae42762c821eb90696355dbc02500a1d8aa63cee482281751b4507ee3907"}

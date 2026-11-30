@@ -1,0 +1,20 @@
+{
+  "submission": {
+    "development_preview_absent": true,
+    "netlib_unload_registration_absent": true,
+    "netlib_pagehide_registration_present": true,
+    "netlib_pagehide_cleanup_present": true
+  },
+  "poki": {
+    "development_preview_absent": true,
+    "netlib_unload_registration_absent": true,
+    "netlib_pagehide_registration_present": true,
+    "netlib_pagehide_cleanup_present": true
+  },
+  "crazygames": {
+    "development_preview_absent": true,
+    "netlib_unload_registration_absent": true,
+    "netlib_pagehide_registration_present": true,
+    "netlib_pagehide_cleanup_present": true
+  }
+}

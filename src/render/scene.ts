@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { currentRenderBudget } from './budget';
+import { burnFuse, createPitGauges, FUSE_RADIAL_SEGMENTS, FUSE_STEPS } from './geometry';
 import {
   MAX_PIT_CAPACITY,
   PITS,
@@ -176,6 +178,9 @@ export class ArenaScene {
 
   private ballVisuals = new Map<number, BallVisual>();
   private particles: Particle[] = [];
+  private particlePool: Particle[] = [];
+  private budget = currentRenderBudget();
+  private pitGauges = createPitGauges();
   private ripples: FloorRipple[] = [];
   private rippleGeo = new THREE.RingGeometry(0.76, 1.0, 32);
 
@@ -247,7 +252,7 @@ export class ArenaScene {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.setClearColor(0x0c1b4a, 1);
     this.renderer.setSize(w, h);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(this.budget.pixelRatio);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -259,6 +264,10 @@ export class ArenaScene {
     this.initLights();
     this.buildArena();
     this.buildAimPreview();
+    for (let i = 0; i < this.budget.particles; i++) {
+      this.particlePool.push({ mesh: new THREE.Mesh(this.particleGeo, this.sparkMaterials[0]), sharedMat: true,
+        vx: 0, vy: 0, vz: 0, life: 0, maxLife: 0, rotSpeed: 0 });
+    }
 
     window.addEventListener('resize', this.handleResize);
     this.handleResize();
@@ -290,9 +299,15 @@ export class ArenaScene {
       envScene.add(m);
     }
 
-    const rt = pmrem.fromScene(envScene, 0.045);
+    const rt = pmrem.fromScene(envScene, 0.03);
     this.scene.environment = rt.texture;
     pmrem.dispose();
+    envScene.traverse(obj => {
+      if (obj instanceof THREE.Mesh) {
+        obj.geometry.dispose();
+        (obj.material as THREE.Material).dispose();
+      }
+    });
   }
 
   private initMaterials(): void {
@@ -313,7 +328,7 @@ export class ArenaScene {
     const key = new THREE.DirectionalLight(0xffffff, 1.55);
     key.position.set(-7.5, 19, -6.5);
     key.castShadow = true;
-    key.shadow.mapSize.set(2048, 2048);
+    key.shadow.mapSize.set(this.budget.shadowSize, this.budget.shadowSize);
     key.shadow.camera.near = 4;
     key.shadow.camera.far = 42;
     const d = 12.5;
@@ -329,7 +344,7 @@ export class ArenaScene {
     this.scene.add(this.centerLight);
 
     // Pre-allocate 2 bomb firelights (intensity 0 when unused -> zero runtime shader recompiles!)
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < this.budget.bombLights; i++) {
       const bl = new THREE.PointLight(0xff7722, 0, 4.2, 2);
       bl.position.set(0, -10, 0);
       this.scene.add(bl);
@@ -459,7 +474,7 @@ export class ArenaScene {
 
       // Peripheral fullness gauge arc inside the trampoline edge!
       const fillMesh = new THREE.Mesh(
-        new THREE.RingGeometry(PIT_RADIUS - 0.34, PIT_RADIUS - 0.1, 48, 1, Math.PI / 2, 0.01),
+        this.pitGauges[0],
         new THREE.MeshBasicMaterial({
           color: pit.hexNum,
           transparent: true,
@@ -655,8 +670,9 @@ export class ArenaScene {
     }
 
     const fromCfg = PITS[ball.pitId];
-    const bx = fromCfg.x + ball.lx;
-    const bz = fromCfg.z + ball.lz;
+    const pose = ball.visual ?? ball;
+    const bx = fromCfg.x + pose.lx;
+    const bz = fromCfg.z + pose.lz;
 
     this.aimSelectRing.visible = true;
     this.aimSelectRing.position.set(bx, 0.12, bz);
@@ -682,8 +698,9 @@ export class ArenaScene {
       return;
     }
     const cfg = PITS[ball.pitId];
+    const pose = ball.visual ?? ball;
     this.hoverRing.visible = true;
-    this.hoverRing.position.set(cfg.x + ball.lx, 0.11, cfg.z + ball.lz);
+    this.hoverRing.position.set(cfg.x + pose.lx, 0.11, cfg.z + pose.lz);
     const s = ball.radius * 1.38;
     this.hoverRing.scale.set(s, s, 1);
     this.hoverRingMat.color.setHex(ball.kind === 'bomb' ? 0xff4759 : 0xffe033);
@@ -761,6 +778,7 @@ export class ArenaScene {
     for (const p of this.particles) {
       this.scene.remove(p.mesh);
       if (!p.sharedMat) (p.mesh.material as THREE.Material).dispose();
+      this.particlePool.push(p);
     }
     this.particles.length = 0;
 
@@ -807,7 +825,7 @@ export class ArenaScene {
   }
 
   public spawnBurst(worldX: number, worldZ: number, hex: string, count = 14, big = false): void {
-    if (this.particles.length >= 180) return;
+    if (this.particlePool.length === 0) return;
     let mat = this.burstMaterialCache.get(hex);
     if (!mat) {
       const color = new THREE.Color(hex);
@@ -819,9 +837,12 @@ export class ArenaScene {
       });
       this.burstMaterialCache.set(hex, mat);
     }
-    const allowed = Math.min(count, 180 - this.particles.length);
+    const allowed = Math.min(count, this.particlePool.length);
     for (let i = 0; i < allowed; i++) {
-      const mesh = new THREE.Mesh(this.particleGeo, mat);
+      const particle = this.particlePool.pop()!;
+      const mesh = particle.mesh;
+      mesh.material = mat;
+      mesh.rotation.set(0, 0, 0);
       const scale = big ? 1.1 + Math.random() * 1.2 : 0.65 + Math.random() * 0.8;
       mesh.scale.setScalar(scale);
       mesh.position.set(worldX, 0.6, worldZ);
@@ -829,9 +850,7 @@ export class ArenaScene {
 
       const angle = Math.random() * Math.PI * 2;
       const speed = (big ? 5.5 : 3.4) + Math.random() * 4.5;
-      this.particles.push({
-        mesh,
-        sharedMat: true,
+      Object.assign(particle, {
         vx: Math.cos(angle) * speed,
         vy: (big ? 5.5 : 3.5) + Math.random() * 4.5,
         vz: Math.sin(angle) * speed,
@@ -839,6 +858,7 @@ export class ArenaScene {
         maxLife: 0.45 + Math.random() * 0.35,
         rotSpeed: (Math.random() - 0.5) * 12,
       });
+      this.particles.push(particle);
     }
   }
 
@@ -913,17 +933,8 @@ export class ArenaScene {
       // Update peripheral rim fullness arc when load changes
       if (load !== this.pitLastFillCount[i]) {
         this.pitLastFillCount[i] = load;
-        const ratio = Math.min(1, load / MAX_PIT_CAPACITY);
         const fillMesh = this.pitFillMeshes[i];
-        fillMesh.geometry.dispose();
-        fillMesh.geometry = new THREE.RingGeometry(
-          PIT_RADIUS - 0.34,
-          PIT_RADIUS - 0.1,
-          48,
-          1,
-          Math.PI / 2,
-          Math.max(0.01, ratio * Math.PI * 2)
-        );
+        fillMesh.geometry = this.pitGauges[Math.min(MAX_PIT_CAPACITY, load)];
         fillMesh.visible = load > 0;
       }
       // Danger warning lives strictly on the dark pit floor gauge (NEVER shifts the outer ring hue!)
@@ -959,6 +970,7 @@ export class ArenaScene {
     for (const bl of this.bombLightPool) bl.intensity = 0;
 
     for (const ball of sim.balls) {
+      const pose = ball.visual ?? ball;
       activeIds.add(ball.id);
       let vis = this.ballVisuals.get(ball.id);
       if (!vis) {
@@ -971,7 +983,7 @@ export class ArenaScene {
       let wy: number;
 
       if (ball.state === 'flying' && ball.flight) {
-        const t = Math.min(1, Math.max(0, ball.flight.t));
+        const t = Math.min(1, Math.max(0, ball.visual?.flightT ?? ball.flight.t));
         wx = THREE.MathUtils.lerp(ball.flight.startX, ball.flight.endX, t);
         wz = THREE.MathUtils.lerp(ball.flight.startZ, ball.flight.endZ, t);
         wy = ball.radius + Math.sin(t * Math.PI) * ball.flight.arcHeight;
@@ -997,7 +1009,7 @@ export class ArenaScene {
               this.trailMaterials.set(trailHex, tMat);
             }
             vis.trailDots = [];
-            for (let s = 0; s < 6; s++) {
+            for (let s = 0; s < this.budget.trailDots; s++) {
               const dot = new THREE.Mesh(this.particleGeo, tMat);
               this.scene.add(dot);
               vis.trailDots.push(dot);
@@ -1021,13 +1033,13 @@ export class ArenaScene {
           for (const dot of vis.trailDots) dot.visible = false;
         }
         const pitCfg = PITS[ball.pitId];
-        wx = pitCfg.x + ball.lx;
-        wz = pitCfg.z + ball.lz;
-        wy = ball.radius + ball.y;
+        wx = pitCfg.x + pose.lx;
+        wz = pitCfg.z + pose.lz;
+        wy = ball.radius + pose.y;
       }
 
       vis.group.position.set(wx, wy, wz);
-      vis.mesh.rotation.set(ball.rotX, 0, ball.rotZ);
+      vis.mesh.rotation.set(pose.rotX, 0, pose.rotZ);
 
       // Keep aim ring/chevron glued to grabbed ball even when bumped by collisions
       if (sim.grabbedBallId === ball.id && this.aimSelectRing.visible) {
@@ -1055,14 +1067,15 @@ export class ArenaScene {
         vis.bombShader.uniforms.uHeat.value =
           urgency * 0.95 * glow + (ball.fuseRemaining < 1.35 ? 0.5 : 0);
 
-        vis.mesh.rotation.set(ball.rotX, 0, ball.rotZ);
+        vis.mesh.rotation.set(pose.rotX, 0, pose.rotZ);
         vis.bombRig.rotation.set(
-          Math.sin(ball.rotX * 0.5) * 0.14,
+          Math.sin(pose.rotX * 0.5) * 0.14,
           Math.sin(this.clockTime * 3.8) * 0.16,
-          Math.sin(ball.rotZ * 0.5) * 0.14
+          Math.sin(pose.rotZ * 0.5) * 0.14
         );
 
-        const tipPt = vis.fuseCurve.getPoint(burnRatio);
+        const burnBucket = Math.round(burnRatio * FUSE_STEPS);
+        const tipPt = vis.fuseCurve.getPoint(burnBucket / FUSE_STEPS);
         vis.fuseSpark.position.copy(tipPt);
 
         // Assign a pooled PointLight to this bomb (zero scene graph light add/remove!)
@@ -1073,17 +1086,9 @@ export class ArenaScene {
           bl.intensity = 1.5 + glow * 1.5;
         }
 
-        const burnBucket = Math.round(burnRatio * 20);
         if (burnBucket !== vis.lastBurnBucket) {
           vis.lastBurnBucket = burnBucket;
-          const pts: THREE.Vector3[] = [];
-          const steps = 8;
-          for (let s = 0; s <= steps; s++) {
-            pts.push(vis.fuseCurve.getPoint((s / steps) * burnRatio));
-          }
-          const subCurve = new THREE.CatmullRomCurve3(pts);
-          vis.fuseMesh.geometry.dispose();
-          vis.fuseMesh.geometry = new THREE.TubeGeometry(subCurve, 10, 0.065, 10, false);
+          burnFuse(vis.fuseMesh.geometry, burnBucket);
         }
 
         if (dt > 0) {
@@ -1091,18 +1096,19 @@ export class ArenaScene {
           vis.fuseSpark.scale.set(flameSize, flameSize, 1);
           (vis.fuseSpark.material as THREE.SpriteMaterial).rotation = this.clockTime * 9;
 
-          if (this.particles.length < 180 && Math.random() < 0.72 + urgency * 0.25) {
+          if (this.particlePool.length > 0 && Math.random() < (0.72 + urgency * 0.25) * Math.min(1, dt * 60)) {
             vis.fuseSpark.getWorldPosition(this.projVec);
             const sMat = this.sparkMaterials[Math.floor(Math.random() * this.sparkMaterials.length)];
-            const sp = new THREE.Mesh(this.particleGeo, sMat);
+            const particle = this.particlePool.pop()!;
+            const sp = particle.mesh;
+            sp.material = sMat;
+            sp.rotation.set(0, 0, 0);
             sp.scale.set(0.28, 0.28, 0.85);
             sp.position.copy(this.projVec);
             this.scene.add(sp);
             const ang = Math.random() * Math.PI * 2;
             const spd = 2.6 + Math.random() * 3.8;
-            this.particles.push({
-              mesh: sp,
-              sharedMat: true,
+            Object.assign(particle, {
               vx: Math.cos(ang) * spd,
               vy: 3.0 + Math.random() * 3.0,
               vz: Math.sin(ang) * spd,
@@ -1110,6 +1116,7 @@ export class ArenaScene {
               maxLife: 0.2,
               rotSpeed: 16,
             });
+            this.particles.push(particle);
           }
         }
       }
@@ -1150,6 +1157,7 @@ export class ArenaScene {
         if (p.life >= p.maxLife) {
           this.scene.remove(p.mesh);
           if (!p.sharedMat) (p.mesh.material as THREE.Material).dispose();
+          this.particlePool.push(p);
           this.particles.splice(i, 1);
           continue;
         }
@@ -1253,7 +1261,7 @@ export class ArenaScene {
         new THREE.Vector3(0.52, 0.56, -0.18)
       );
       fuseMesh = new THREE.Mesh(
-        new THREE.TubeGeometry(fuseCurve, 14, 0.065, 10, false),
+        new THREE.TubeGeometry(fuseCurve, FUSE_STEPS, 0.065, FUSE_RADIAL_SEGMENTS, false),
         new THREE.MeshStandardMaterial({
           color: 0xd9b37c,
           roughness: 0.85,
@@ -1311,6 +1319,7 @@ export class ArenaScene {
     const h = this.container.clientHeight || window.innerHeight;
     this.viewportW = w;
     this.viewportH = h;
+    this.renderer.setPixelRatio(currentRenderBudget().pixelRatio);
     const aspect = w / h;
 
     // Tighter frustum so the 4 trampoline pits are BIG and fill the viewport

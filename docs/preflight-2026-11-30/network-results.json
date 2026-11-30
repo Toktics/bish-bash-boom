@@ -1,0 +1,124 @@
+{
+  "passed": true,
+  "context": "Real native WebRTC peers on one computer, hosted signaling, paced simulation; not cross-network physical mobile.",
+  "room": "3ST7",
+  "evidence": [
+    {
+      "check": "shared pause/resume, late-join rejection and recovery from missing host traffic",
+      "passed": true
+    },
+    {
+      "check": "2-human complete round at 60 simulation ticks and 20 Hz snapshots",
+      "passed": true,
+      "rankings": [
+        {
+          "pit": 0,
+          "score": 11060,
+          "deliveries": 41
+        },
+        {
+          "pit": 2,
+          "score": 10030,
+          "deliveries": 36
+        },
+        {
+          "pit": 3,
+          "score": 3205,
+          "deliveries": 30
+        },
+        {
+          "pit": 1,
+          "score": 1545,
+          "deliveries": 26
+        }
+      ],
+      "botSeats": [
+        1,
+        3
+      ],
+      "botLaunches": [
+        0,
+        47,
+        0,
+        50
+      ]
+    },
+    {
+      "check": "3-human complete round at 60 simulation ticks and 20 Hz snapshots",
+      "passed": true,
+      "rankings": [
+        {
+          "pit": 1,
+          "score": 12265,
+          "deliveries": 36
+        },
+        {
+          "pit": 0,
+          "score": 11695,
+          "deliveries": 39
+        },
+        {
+          "pit": 2,
+          "score": 10355,
+          "deliveries": 34
+        },
+        {
+          "pit": 3,
+          "score": 2700,
+          "deliveries": 23
+        }
+      ],
+      "botSeats": [
+        3
+      ],
+      "botLaunches": [
+        0,
+        47,
+        0,
+        98
+      ]
+    },
+    {
+      "check": "4-human complete round at 60 simulation ticks and 20 Hz snapshots",
+      "passed": true,
+      "rankings": [
+        {
+          "pit": 0,
+          "score": 14405,
+          "deliveries": 34
+        },
+        {
+          "pit": 1,
+          "score": 14150,
+          "deliveries": 35
+        },
+        {
+          "pit": 2,
+          "score": 13775,
+          "deliveries": 36
+        },
+        {
+          "pit": 3,
+          "score": 13185,
+          "deliveries": 35
+        }
+      ],
+      "botSeats": [],
+      "botLaunches": [
+        0,
+        47,
+        0,
+        98
+      ]
+    },
+    {
+      "check": "guest departure handed seat to an active bot during play",
+      "passed": true,
+      "seat": 3
+    },
+    {
+      "check": "active host exit recovers; waiting-room leadership preserves remaining group",
+      "passed": true
+    }
+  ]
+}

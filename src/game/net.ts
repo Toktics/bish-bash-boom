@@ -348,7 +348,7 @@ export class MultiplayerClient {
         this.assignSeat(net.id);
         this.state.mySeat = this.state.seats.indexOf(net.id) as PitId;
         this.broadcastRoster();
-      }
+      } else this.sendHost({ t: 'hello' });
       this.emitLobby();
     });
     net.on('failed', () => {

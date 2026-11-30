@@ -1,0 +1,26 @@
+{
+  "context": "Native Chrome; mobile viewport emulation on desktop, unthrottled, unattended solo round; random seed not controlled. Not a physical-phone benchmark.",
+  "source_commit": "6a1164b68c5f34e36dff9163cff973baa4feb279",
+  "frames": 1200,
+  "p50_ms": 16.7,
+  "p95_ms": 17.6,
+  "p99_ms": 17.7,
+  "frames_over_33_4_ms": 1,
+  "mean_draw_calls": 178.69,
+  "mean_buffer_uploads": 0.34833333333333333,
+  "mean_rect_read_ms": 0.4240833332637946,
+  "p95_rect_read_ms": 0.800000011920929,
+  "timer_start": 55,
+  "timer_end": 36,
+  "wall_ms": 20016.5,
+  "viewport": [
+    360,
+    640
+  ],
+  "device_pixel_ratio": 2,
+  "coarse_pointer": true,
+  "console_diagnostics": [
+    "Two PMREM blur warnings",
+    "One requestAnimationFrame handler 119ms and forced-reflow 118ms diagnostic observed outside the scope of source attribution"
+  ]
+}

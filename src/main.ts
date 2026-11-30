@@ -67,7 +67,6 @@ class BishBashBoomApp {
   private firstFlickLayer = document.getElementById('first-flick-layer')!;
   private firstFlickLine = document.getElementById('first-flick-line') as unknown as SVGLineElement;
   private firstFlickHand = document.getElementById('first-flick-hand')!;
-  private matchesCompleted = 0;
   private hasEnteredMatch = false;
   private net!: MultiplayerClient;
   private isOnlineHost = false;
@@ -95,6 +94,7 @@ class BishBashBoomApp {
   private pickerWinkDelayTimers: (number | null)[] = [null, null, null, null];
   private pausedForTeach = false;
   private pausedForSettings = false;
+  private pausedForNetwork = false;
   private pauseStartedAt: number | null = null;
   private teachOpenedAt = 0;
   private seenBombTeach = sdk.readStorage(TEACH_BOMB_KEY) === '1';
@@ -117,7 +117,12 @@ class BishBashBoomApp {
     const initialConfig = this.makeMatchConfig('solo');
     this.sim = new BrawlSimulation(initialConfig);
     this.net = new MultiplayerClient({
-      onLobbyChange: (st) => this.renderMultiLobby(st),
+      onLobbyChange: (st) => {
+        this.renderMultiLobby(st);
+        sdk.updateRoom(st.roomCode, st.status === 'lobby');
+      },
+      onReturnToLobby: () => this.returnToGroupLobby(),
+      onHostPause: (paused, reason) => this.setNetworkPause(paused, reason),
       onMatchStart: (seed, twistIndex, mySeat, _seats, isHost) => {
         this.isOnlineHost = isHost;
         this.isOnlineClient = !isHost;
@@ -159,12 +164,13 @@ class BishBashBoomApp {
       },
     });
     this.input = new BrawlInput(this.arena.renderer.domElement, this.arena, this.sim, (ballId, fromPit, toPit) => {
+      if (this.isInputBlocked()) return false;
       if (this.isOnlineClient) {
         this.net.sendLaunchToHost(ballId, toPit);
         return true;
       }
       return this.sim.launchBall(ballId, fromPit, toPit);
-    });
+    }, () => this.isInputBlocked());
     this.mascotFx = new MascotFXCanvas(
       document.getElementById('mascot-fx-canvas') as HTMLCanvasElement
     );
@@ -172,12 +178,24 @@ class BishBashBoomApp {
     this.preloadMascotSprites();
     this.buildPitBadges();
     this.bindUI();
+    document.getElementById('btn-network-leave')!.addEventListener('click', () => this.returnToHome());
+    document.addEventListener('click', e => {
+      if (sdk.isAdActive) { e.preventDefault(); e.stopImmediatePropagation(); }
+    }, true);
+    sdk.onJoinRoom(code => this.openMultiLobby(code));
+    document.addEventListener('visibilitychange', () => {
+      if (this.isOnlineHost) this.net.setHostPaused(document.hidden);
+      this.lastFrameTime = performance.now();
+      if (document.hidden) this.input.clearGrab();
+      this.syncGameplayEvent();
+    });
+    window.addEventListener('pagehide', () => this.net.disconnect());
     this.refreshHomeMetaUI();
     this.updateMetaBarVisibility();
     this.spawnTitleShowcaseBalls();
 
-    if (this.meta.isPreviewMode) {
-      this.mountLivePreviewToolbar();
+    if (import.meta.env.DEV && this.meta.isPreviewMode) {
+      void import('./dev/preview').then(({ mountPreview }) => mountPreview(this.meta, this.arena));
     }
 
     // Render frame 0 synchronously so there is NEVER a blank WebGL flash before first rAF!
@@ -397,7 +415,10 @@ class BishBashBoomApp {
       targetProgress = Math.max(targetProgress, 0.92);
     });
 
-    const sdkInitPromise = sdk.init();
+    const sdkInitPromise = sdk.init().then(() => {
+      this.updateAdButtons();
+      if (!sdk.getRoomParam() && sdk.isInstantMultiplayer()) this.openMultiLobby();
+    });
 
     const failsafe = new Promise<void>((resolve) => window.setTimeout(resolve, 3500));
 
@@ -635,9 +656,8 @@ class BishBashBoomApp {
     document.getElementById('btn-copy-invite')!.addEventListener('click', async () => {
       const code = this.net.state.roomCode;
       if (!code) return;
-      this.net.pauseCountdownForFriends();
       const btn = document.getElementById('btn-copy-invite')!;
-      const url = await sdk.createInviteUrl(code.toLowerCase());
+      const url = await sdk.createInviteUrl(code);
       try {
         await navigator.clipboard.writeText(url);
         btn.textContent = 'COPIED!';
@@ -682,23 +702,17 @@ class BishBashBoomApp {
       if (btn.disabled) return;
       btn.disabled = true;
       this.sfx.unlock();
-      this.matchesCompleted++;
       try {
-        if (this.matchesCompleted % 2 === 0) {
+        if (this.activeMode === 'multiplayer' && this.net.isActive) {
+          this.net.requestRematch();
+        } else {
           this.sfx.setAdPaused(true);
           try {
             await sdk.commercialBreak();
           } finally {
             this.sfx.setAdPaused(false);
+            this.syncGameplayEvent();
           }
-        }
-        if (this.activeMode === 'multiplayer') {
-          this.net.disconnect();
-          this.isOnlineHost = false;
-          this.isOnlineClient = false;
-          this.resultsOverlay.classList.add('hidden');
-          this.openMultiLobby();
-        } else {
           this.startNewMatch(this.makeMatchConfig(this.activeMode));
         }
       } finally {
@@ -728,6 +742,7 @@ class BishBashBoomApp {
         ok = await sdk.requestRewardedAd();
       } finally {
         this.sfx.setAdPaused(false);
+        this.syncGameplayEvent();
       }
       if (ok && this.lastRewardSummary === summary && !summary.doubled) {
         summary.doubled = true;
@@ -766,6 +781,7 @@ class BishBashBoomApp {
       const inActiveMatch = this.sim.phase !== 'idle' && this.sim.phase !== 'finished';
       const isOnline = this.isOnlineHost || this.isOnlineClient;
       if (inActiveMatch) {
+        sdk.gameplayStop();
         this.input.clearGrab();
         this.input.hideCustomCursor();
         // Never freeze an online multiplayer match when adjusting audio settings!
@@ -783,13 +799,10 @@ class BishBashBoomApp {
     };
     const closeSettings = () => {
       this.settingsOverlay.classList.add('hidden');
-      const wasPaused = this.pausedForSettings;
       this.pausedForSettings = false;
       this.shiftTimersAfterPause();
       this.lastFrameTime = performance.now();
-      if (wasPaused && this.sim.phase !== 'idle' && this.sim.phase !== 'finished') {
-        sdk.gameplayStart();
-      }
+      this.syncGameplayEvent();
     };
     document.getElementById('home-settings-btn')!.addEventListener('click', openSettings);
     document.getElementById('hud-settings-btn')!.addEventListener('click', openSettings);
@@ -835,6 +848,7 @@ class BishBashBoomApp {
         ok = await sdk.requestRewardedAd();
       } finally {
         this.sfx.setAdPaused(false);
+        this.syncGameplayEvent();
       }
       if (ok) {
         this.meta.addBonusCoins(100);
@@ -864,8 +878,13 @@ class BishBashBoomApp {
     this.teachOverlayEl.addEventListener('pointerdown', dismissTeach);
     this.teachOverlayEl.addEventListener('click', dismissTeach);
     window.addEventListener('keydown', (e) => {
+      if (sdk.isAdActive) return;
       if (!this.settingsOverlay.classList.contains('hidden') && e.code === 'Escape') {
         closeSettings();
+        return;
+      }
+      if (e.code === 'Escape' && this.sim.phase !== 'idle' && this.sim.phase !== 'finished') {
+        openSettings();
         return;
       }
       if (this.pausedForTeach && (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape')) {
@@ -1100,7 +1119,7 @@ class BishBashBoomApp {
   }
 
   private shiftTimersAfterPause(): void {
-    if (this.pausedForTeach || this.pausedForSettings) return;
+    if (this.pausedForTeach || this.pausedForSettings || this.pausedForNetwork) return;
     if (this.pauseStartedAt === null) return;
     const pausedMs = Math.max(0, performance.now() - this.pauseStartedAt);
     this.pauseStartedAt = null;
@@ -1152,45 +1171,45 @@ class BishBashBoomApp {
     this.arena.clearEffects();
   }
 
-  private mountLivePreviewToolbar(): void {
-    const bar = document.createElement('div');
-    bar.id = 'preview-bar';
-    bar.className = 'preview-bar';
-    const renderBar = () => {
-      const arenaBtns = ARENA_THEMES.map(
-        (a) =>
-          `<button class="preview-chip${this.meta.profile.selectedArena === a.id ? ' active' : ''}" data-pa="${a.id}">${a.name}</button>`
-      ).join('');
-      const ballBtns = BALL_STYLES.map(
-        (b) =>
-          `<button class="preview-chip${this.meta.profile.selectedBallStyle === b.id ? ' active' : ''}" data-pb="${b.id}">${b.name}</button>`
-      ).join('');
-      bar.innerHTML = `${arenaBtns}<span class="preview-sep"></span>${ballBtns}`;
-
-      bar.querySelectorAll<HTMLButtonElement>('[data-pa]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const id = btn.dataset.pa as typeof this.meta.profile.selectedArena;
-          this.meta.selectOrBuyArena(id);
-          this.arena.setArenaTheme(id);
-          renderBar();
-        });
-      });
-      bar.querySelectorAll<HTMLButtonElement>('[data-pb]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const id = btn.dataset.pb as typeof this.meta.profile.selectedBallStyle;
-          this.meta.selectOrBuyBallStyle(id);
-          this.arena.setBallStyle(id);
-          renderBar();
-        });
-      });
-    };
-    renderBar();
-    document.getElementById('app')!.appendChild(bar);
-  }
 
   private openMultiLobby(joinCode?: string): void {
+    if (this.sim.phase !== 'idle') this.returnToHome();
     this.multiOverlay.classList.remove('hidden');
     this.net.connectAndMatchmake(joinCode);
+  }
+
+  private isInputBlocked(): boolean {
+    return this.pausedForTeach || this.pausedForSettings || this.pausedForNetwork || document.hidden || sdk.isAdActive
+      || !this.settingsOverlay.classList.contains('hidden') || !this.multiOverlay.classList.contains('hidden');
+  }
+
+  private syncGameplayEvent(): void {
+    if (this.sim.phase !== 'idle' && this.sim.phase !== 'finished' && this.sim.phase !== 'times_up' && !this.isInputBlocked()) {
+      sdk.gameplayStart();
+    } else sdk.gameplayStop();
+  }
+
+  private setNetworkPause(paused: boolean, reason: string): void {
+    if (paused && !this.pausedForNetwork && this.pauseStartedAt === null) this.pauseStartedAt = performance.now();
+    this.pausedForNetwork = paused;
+    document.getElementById('network-pause')!.classList.toggle('hidden', !paused);
+    document.getElementById('network-pause-reason')!.textContent = reason;
+    if (paused && this.sim.phase !== 'idle' && this.sim.phase !== 'finished') this.updateHUD();
+    this.sfx.setMatchPaused(paused);
+    if (paused) this.input.clearGrab();
+    else this.shiftTimersAfterPause();
+    this.lastFrameTime = performance.now();
+    this.syncGameplayEvent();
+  }
+
+  private returnToGroupLobby(): void {
+    this.returnToHome(true);
+    this.multiOverlay.classList.remove('hidden');
+  }
+
+  private updateAdButtons(): void {
+    document.getElementById('btn-free-coins')!.classList.toggle('hidden', !sdk.canShowRewardedAd);
+    document.getElementById('btn-double-coins')!.classList.toggle('hidden', !sdk.canShowRewardedAd);
   }
 
   private renderMultiLobby(st: LobbyState): void {
@@ -1200,14 +1219,14 @@ class BishBashBoomApp {
     const startBtn = document.getElementById('btn-multi-start') as HTMLButtonElement;
 
     if (st.status === 'connecting') {
-      statusEl.textContent = 'CONNECTING TO POKI ROOM...';
+      statusEl.textContent = 'CONNECTING TO ROOM...';
       codeEl.textContent = st.roomCode || '----';
       codeBar.classList.remove('hidden');
       startBtn.classList.add('hidden');
     } else if (st.status === 'lobby') {
       const humanCount = st.seats.filter((s) => s !== null).length;
       statusEl.textContent = st.isHost
-        ? `${humanCount}/4 PLAYERS · SHARE CODE OR TAP START`
+        ? `${humanCount}/4 PLAYERS · ${4 - humanCount} BOT${humanCount === 3 ? ' FILLS' : 'S FILL'} EMPTY SEATS`
         : `${humanCount}/4 PLAYERS · WAITING FOR HOST`;
       codeEl.textContent = st.roomCode || '----';
       codeBar.classList.remove('hidden');
@@ -1234,9 +1253,14 @@ class BishBashBoomApp {
     });
   }
 
-  private returnToHome(): void {
+  private returnToHome(keepRoom = false): void {
     sdk.gameplayStop();
-    this.net.disconnect();
+    if (!keepRoom) {
+      this.net.disconnect();
+      sdk.updateRoom(null, false);
+    }
+    this.sim.phase = 'idle';
+    this.setNetworkPause(false, '');
     this.isOnlineHost = false;
     this.isOnlineClient = false;
     this.clearTransientUI();
@@ -1321,7 +1345,10 @@ class BishBashBoomApp {
       if (el) {
         el.classList.toggle('is-human', i === config.humanPitId);
         const imgEl = el.querySelector('.pit-mascot') as HTMLImageElement | null;
-        if (imgEl) imgEl.src = PITS[i].mascotSprites.idle;
+        if (imgEl) {
+          imgEl.src = PITS[i].mascotSprites.idle;
+          imgEl.alt = i === config.humanPitId ? 'YOU' : PITS[i].colourName;
+        }
         el.classList.remove('mood-panic', 'mood-smug', 'mood-soot', 'mood-cheer', 'danger');
       }
     }
@@ -1330,7 +1357,8 @@ class BishBashBoomApp {
     this.bots.reset();
     this.sim.startMatch(config, !skipFirstFlick && !this.seenFirstFlick);
     this.sfx.setBgmMode('play');
-    sdk.gameplayStart();
+    this.syncGameplayEvent();
+    if (this.isOnlineHost) this.net.setHostPaused(document.hidden);
   }
 
   private fireCenterBurst(
@@ -1401,9 +1429,16 @@ class BishBashBoomApp {
     el.style.left = `${pos.x}px`;
     el.style.top = `${pos.y}px`;
     el.style.color = colour;
-    el.innerHTML = `<div class="pop-main">${text}</div>${
-      subtext ? `<div class="pop-sub">${subtext}</div>` : ''
-    }`;
+    const main = document.createElement('div');
+    main.className = 'pop-main';
+    main.textContent = text;
+    el.appendChild(main);
+    if (subtext) {
+      const sub = document.createElement('div');
+      sub.className = 'pop-sub';
+      sub.textContent = subtext;
+      el.appendChild(sub);
+    }
     this.popupLayer.appendChild(el);
     window.setTimeout(() => el.remove(), 920);
   }
@@ -1533,6 +1568,7 @@ class BishBashBoomApp {
           break;
 
         case 'match_end':
+          this.net.markMatchFinished();
           this.showResults(ev.rankings);
           break;
       }
@@ -1668,6 +1704,7 @@ class BishBashBoomApp {
   }
 
   private showResults(rankings: PlayerRanking[]): void {
+    this.updateAdButtons();
     this.input.clearGrab();
     this.mascotFx.clear();
     this.centerHubEl.classList.add('hidden');
@@ -1885,7 +1922,7 @@ class BishBashBoomApp {
       return;
     }
 
-    const isPaused = this.pausedForTeach || this.pausedForSettings;
+    const isPaused = this.pausedForTeach || this.pausedForSettings || this.pausedForNetwork;
     if (!isPaused) {
       if (this.isOnlineClient) {
         // Remote client: smoothly interpolate flights between 20 Hz host snapshots & drain local UI popups (e.g. NO RETURN!)

@@ -18,8 +18,7 @@ export class BotController {
     const diff = Math.max(0, Math.min(1, difficulty));
 
     for (const cfg of PITS) {
-      if (cfg.id === sim.humanPitId) continue;
-      if (humanSeats && humanSeats.has(cfg.id)) continue;
+      if (humanSeats ? humanSeats.has(cfg.id) : cfg.id === sim.humanPitId) continue;
       const pitId = cfg.id;
       const player = sim.players[pitId];
       if (player.stunTimer > 0) continue;

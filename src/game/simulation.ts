@@ -14,6 +14,7 @@ import {
 } from './constants';
 import { packBall, unpackBall, type NetSnapshot } from './net';
 import { SeededRNG } from './rng';
+import { isPitId } from './protocol';
 import type {
   BallEntity,
   BallKind,
@@ -400,6 +401,7 @@ export class BrawlSimulation {
   }
 
   public launchBall(ballId: number, fromPit: PitId, toPit: PitId): boolean {
+    if (!Number.isInteger(ballId) || ballId < 1 || !isPitId(fromPit) || !isPitId(toPit)) return false;
     if (!this.isPlayable()) return false;
     if (fromPit === toPit) return false;
 

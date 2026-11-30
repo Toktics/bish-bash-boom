@@ -29,7 +29,8 @@ export class BrawlInput {
     private domElement: HTMLElement,
     private arena: ArenaScene,
     private sim: BrawlSimulation,
-    private onLaunchRequest?: (ballId: number, fromPit: PitId, toPit: PitId) => boolean
+    private onLaunchRequest?: (ballId: number, fromPit: PitId, toPit: PitId) => boolean,
+    private isBlocked: () => boolean = () => false
   ) {
     domElement.addEventListener('pointerdown', this.onPointerDown);
     domElement.addEventListener('pointerleave', this.onPointerLeave);
@@ -54,6 +55,7 @@ export class BrawlInput {
    * and tap WASD or Arrow keys to flick it straight toward that neighbour without trackpad fatigue!
    */
   private onKeyDown = (e: KeyboardEvent): void => {
+    if (this.isBlocked() || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
     if (!this.sim.isPlayable()) return;
     const humanId = this.sim.humanPitId;
     if (this.sim.players[humanId].stunTimer > 0) return;
@@ -208,6 +210,7 @@ export class BrawlInput {
   }
 
   private onPointerDown = (e: PointerEvent): void => {
+    if (this.isBlocked()) return;
     if (this.activePointerId !== null) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     if (!this.sim.isPlayable()) return;
@@ -249,7 +252,7 @@ export class BrawlInput {
 
   private onPointerMove = (e: PointerEvent): void => {
     const humanId = this.sim.humanPitId;
-    const playable = this.sim.isPlayable() && this.sim.players[humanId].stunTimer <= 0;
+    const playable = !this.isBlocked() && this.sim.isPlayable() && this.sim.players[humanId].stunTimer <= 0;
 
     // Update high-contrast desktop arcade reticle on mouse/trackpad movement
     if (e.pointerType === 'mouse') {
@@ -322,6 +325,7 @@ export class BrawlInput {
   };
 
   private onPointerUp = (e: PointerEvent): void => {
+    if (this.isBlocked() || e.type === 'pointercancel') { this.clearGrab(); return; }
     if (this.grabbedBallId === null || e.pointerId !== this.activePointerId) return;
     const humanId = this.sim.humanPitId;
     const ball = this.sim.balls.find(

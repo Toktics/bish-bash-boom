@@ -1,0 +1,53 @@
+{
+  "passed": true,
+  "evidence": [
+    {
+      "check": "three real WebRTC peers joined by lowercase/uppercase code",
+      "code": "PE5Z",
+      "seats": [
+        "dc6hnad8f8hs73e32tp0",
+        "dc6hnad8f8hs73e32u9g",
+        "dc6hnad8f8hs73e32th0",
+        null
+      ]
+    },
+    {
+      "check": "shared pause blocks progress and resumes on all peers",
+      "passed": true
+    },
+    {
+      "check": "late direct join rejected explicitly",
+      "passed": true
+    },
+    {
+      "check": "remote guest input accepted by authoritative host",
+      "passed": true
+    },
+    {
+      "check": "all three peers received exactly one match end",
+      "ends": [
+        1,
+        1,
+        1
+      ],
+      "botScore": 5400
+    },
+    {
+      "check": "guest requested rematch retains all three players and room",
+      "passed": true
+    },
+    {
+      "check": "four-player room accepts fourth and rejects fifth",
+      "passed": true,
+      "error": "lobby is full"
+    },
+    {
+      "check": "host exits running match; remaining peers recover explicitly",
+      "passed": true
+    },
+    {
+      "check": "public matchmaking discovers compatible build and joins same room",
+      "passed": true
+    }
+  ]
+}

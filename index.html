@@ -4,7 +4,6 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <title>Bish Bash Boom!</title>
-    <script src="https://game-cdn.poki.com/scripts/v2/poki-sdk.js"></script>
     <link rel="icon" type="image/png" href="./favicon.png" />
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
     <link rel="preload" as="image" href="./skull.webp" />
@@ -142,6 +141,13 @@
 
     <div id="app">
       <div id="canvas-wrap"></div>
+      <div id="network-pause" class="home-overlay hidden" role="status" aria-live="polite">
+        <div class="comic-panel network-pause-panel">
+          <h2>MATCH PAUSED</h2>
+          <p id="network-pause-reason"></p>
+          <button id="btn-network-leave" class="multi-small-btn">LEAVE MATCH</button>
+        </div>
+      </div>
 
       <!-- Unified Comic-Arcade In-Game HUD -->
       <header id="hud" class="hidden">
@@ -279,7 +285,7 @@
           <button id="btn-multi-close" class="close-x settings-x" aria-label="Leave Room">✕</button>
           <div class="mq-header">
             <h2 class="mq-title">MULTI PLAY</h2>
-            <div id="multi-status" class="mq-subtitle">CONNECTING TO POKI ROOM...</div>
+            <div id="multi-status" class="mq-subtitle">CONNECTING TO ROOM...</div>
           </div>
 
           <div class="multi-code-bar" id="multi-code-bar">
@@ -301,6 +307,7 @@
             <input id="multi-join-input" class="multi-code-input" type="text" maxlength="6" placeholder="ROOM CODE" aria-label="Enter room code" />
             <button id="btn-join-code" class="multi-small-btn alt">JOIN</button>
           </div>
+          <p class="multi-help">Play with 1–4 people. Bots fill the empty seats.</p>
 
           <button id="btn-multi-start" class="mode-btn mode-solo compact multi-start-btn">
             <span class="mode-title">START NOW</span>
@@ -327,7 +334,7 @@
           </div>
           <div class="drawer-body" id="drawer-body"></div>
           <div class="drawer-footer">
-            <button id="btn-free-coins" class="free-coins-btn">
+            <button id="btn-free-coins" class="free-coins-btn hidden">
               <img class="coin-img small" src="./coin.webp" alt="" />
               <span>WATCH AD FOR +100</span>
             </button>
@@ -424,7 +431,7 @@
           <div class="podium-pillars" id="podium-pillars"></div>
 
           <div class="podium-actions">
-            <button id="btn-double-coins" class="mode-btn mode-daily compact">
+            <button id="btn-double-coins" class="mode-btn mode-daily compact hidden">
               <span class="mode-title">2× COINS</span>
             </button>
             <button id="btn-play-again" class="mode-btn mode-solo compact">

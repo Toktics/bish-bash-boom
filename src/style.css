@@ -2822,6 +2822,26 @@ canvas.custom-cursor-active {
 }
 
 /* Live ?preview=1 QA Style Switcher Bar (Pinned at Top of Game Board, Never Shown to Normal Players) */
+#network-pause { z-index: 600; }
+.network-pause-panel { max-width: min(420px, 85vw); text-align: center; padding: 24px; }
+.network-pause-panel h2 { margin: 0 0 12px; }
+.network-pause-panel p { line-height: 1.4; margin-bottom: 20px; }
+.multi-help { font-size: 12px; text-align: center; margin: 0; opacity: 0.85; }
+.multi-panel { width: min(440px, 94vw); max-height: calc(100dvh - 24px); padding: 18px; gap: 10px; flex-shrink: 0; }
+.multi-panel > * { flex-shrink: 0; }
+.multi-panel .mq-header { margin-bottom: 0; }
+.multi-panel .mq-title { margin: 0; font-size: 28px; }
+.multi-panel .multi-seat { padding: 8px; gap: 4px; }
+.multi-panel .multi-seat img { height: 50px; }
+@media (max-height: 480px) {
+  .multi-panel { width: min(600px, 96vw); padding: 12px 18px; gap: 7px; }
+  .multi-panel .mq-title { font-size: 24px; }
+  .multi-panel .multi-seats-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .multi-panel .multi-seat { padding: 5px; gap: 2px; }
+  .multi-panel .multi-seat img { height: 32px; }
+  .multi-panel .multi-start-btn { height: 42px; }
+}
+
 .preview-bar {
   position: fixed;
   top: 66px;

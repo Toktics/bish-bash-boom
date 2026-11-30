@@ -227,7 +227,7 @@ export class MetaManager {
 
   constructor() {
     this.isPreviewMode =
-      typeof window !== 'undefined' &&
+      import.meta.env.DEV && typeof window !== 'undefined' &&
       new URLSearchParams(window.location.search).get('preview') === '1';
     this.profile = this.load();
     if (this.isPreviewMode) {

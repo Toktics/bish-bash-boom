@@ -19,6 +19,7 @@ export class SoundFX {
   private bgm: HTMLAudioElement | null = null;
   private bgmModeScale = 0.24;
   private adPaused = false;
+  private matchPaused = false;
   private platformMuted = false;
   private lastBounceAt = 0;
   public prefs: AudioPrefs;
@@ -61,11 +62,11 @@ export class SoundFX {
   }
 
   private get effectiveMusicOn(): boolean {
-    return this.prefs.musicOn && this.prefs.musicVolume > 0 && !this.platformMuted && !this.adPaused && !document.hidden;
+    return this.prefs.musicOn && this.prefs.musicVolume > 0 && !this.platformMuted && !this.adPaused && !this.matchPaused && !document.hidden;
   }
 
   private get effectiveSfxOn(): boolean {
-    return this.prefs.sfxOn && !this.platformMuted && !this.adPaused && !document.hidden;
+    return this.prefs.sfxOn && !this.platformMuted && !this.adPaused && !this.matchPaused && !document.hidden;
   }
 
   private get effectiveBgmVolume(): number {
@@ -130,6 +131,11 @@ export class SoundFX {
 
   public setAdPaused(paused: boolean): void {
     this.adPaused = paused;
+    this.syncAudioState();
+  }
+
+  public setMatchPaused(paused: boolean): void {
+    this.matchPaused = paused;
     this.syncAudioState();
   }
 

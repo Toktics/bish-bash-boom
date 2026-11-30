@@ -6,6 +6,10 @@
   "scripts": {
     "dev": "vite --port 5173",
     "build": "tsc --noEmit && vite build",
+    "build:poki": "tsc --noEmit && vite build --mode poki --outDir dist-poki",
+    "build:crazygames": "tsc --noEmit && vite build --mode crazygames --outDir dist-crazygames",
+    "test": "node --test tests/*.test.mjs",
+    "package": "npm run build && npm run build:poki && npm run build:crazygames && python3 scripts/package.py",
     "preview": "vite preview --port 4173"
   },
   "dependencies": {
@@ -17,6 +21,7 @@
   },
   "devDependencies": {
     "@types/three": "^0.174.0",
+    "esbuild": "^0.25.12",
     "typescript": "^5.8.2",
     "vite": "^6.2.2"
   }

@@ -99,9 +99,9 @@ export const PITS: readonly PitConfig[] = [
     id: 3,
     name: 'CHAOS',
     colourName: 'BLUE',
-    hex: '#00b4ff',
-    hexNum: 0x00b4ff,
-    rimHex: '#38cbff',
+    hex: '#147eff',
+    hexNum: 0x147eff,
+    rimHex: '#3a98ff',
     emblem: 'bolt',
     mascotImg: './char-blue-idle.webp?v=3',
     mascotSprites: {

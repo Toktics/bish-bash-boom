@@ -80,9 +80,12 @@ export function createPlasticBallTextures(
   c.height = h;
   const ctx = c.getContext('2d')!;
 
+  // Canonical vivid ball paint colours (deepened electric blue #147eff matches the Blue brawler!)
+  const ballHex = pit.colourName === 'BLUE' ? '#147eff' : pit.hex;
+
   if (styleId === 'billiard') {
     // Classic high-gloss pool ball: unmistakable from BOTH top-down poles AND rolling equator!
-    ctx.fillStyle = pit.hex;
+    ctx.fillStyle = ballHex;
     ctx.fillRect(0, 0, w, h);
 
     // Bold white equatorial pool stripe
@@ -125,7 +128,7 @@ export function createPlasticBallTextures(
 
     // Glowing neon latitude rings (visible straight from top-down AND rolling!)
     for (const y of [28, 74, 128, 182, 228]) {
-      ctx.strokeStyle = pit.hex;
+      ctx.strokeStyle = ballHex;
       ctx.lineWidth = y === 128 ? 22 : 14;
       ctx.beginPath();
       ctx.moveTo(0, y);
@@ -142,7 +145,7 @@ export function createPlasticBallTextures(
 
     // 4 glowing vertical longitude laser lines (form a crisp neon crosshair right on the top pole!)
     for (const x of [0, 128, 256, 384]) {
-      ctx.strokeStyle = pit.hex;
+      ctx.strokeStyle = ballHex;
       ctx.lineWidth = 14;
       ctx.beginPath();
       ctx.moveTo(x, 0);
@@ -157,7 +160,7 @@ export function createPlasticBallTextures(
       ctx.stroke();
     }
   } else {
-    ctx.fillStyle = pit.hex;
+    ctx.fillStyle = ballHex;
     ctx.fillRect(0, 0, w, h);
 
     if (styleId === 'chrome') {

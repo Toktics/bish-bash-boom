@@ -61,35 +61,27 @@ function createPhysicalBallMaterial(
   colourName: string,
   emblemMap: THREE.Texture
 ): THREE.MeshPhysicalMaterial {
-  let colorHex = baseHex;
-  let emissiveHex = 0x000000;
   let iridRange: [number, number] = [180, 400];
+  let emissiveHex = baseHex;
 
   switch (colourName) {
     case 'RED':
-      colorHex = 0xff243c;      // vibrant true scarlet (zero powder-coat darkness!)
-      emissiveHex = 0x3b040c;
       iridRange = [150, 340];
       break;
     case 'YELLOW':
-      colorHex = 0xffe414;
-      emissiveHex = 0x382800;
       iridRange = [180, 380];
       break;
     case 'GREEN':
-      colorHex = 0x6ae014;
-      emissiveHex = 0x0e3004;
       iridRange = [200, 420];
       break;
     case 'BLUE':
-      colorHex = 0x0a9eff;
-      emissiveHex = 0x041e44;
+      emissiveHex = 0x147eff; // Vivid electric royal blue matching Blue brawler (zero drift!)
       iridRange = [220, 460];
       break;
   }
 
   return new THREE.MeshPhysicalMaterial({
-    color: colorHex,
+    color: 0xffffff,
     map: emblemMap,
     emissive: emissiveHex,
     emissiveIntensity: 0.22,
@@ -718,6 +710,8 @@ export class ArenaScene {
       mat.map = nextMap;
       oldMap?.dispose();
 
+      const pitEmissive = pit.colourName === 'BLUE' ? 0x147eff : pit.hexNum;
+
       if (styleId === 'chrome') {
         mat.color.setHex(0xffffff);
         mat.metalness = 0.9;
@@ -725,7 +719,7 @@ export class ArenaScene {
         mat.clearcoat = 1.0;
         mat.clearcoatRoughness = 0.05;
         mat.iridescence = 0.55;
-        mat.emissive.setHex(pit.hexNum);
+        mat.emissive.setHex(pitEmissive);
         mat.emissiveMap = null;
         mat.emissiveIntensity = 0.14;
       } else if (styleId === 'neon') {
@@ -745,7 +739,7 @@ export class ArenaScene {
         mat.clearcoat = 1.0;
         mat.clearcoatRoughness = 0.03;
         mat.iridescence = 0.12;
-        mat.emissive.setHex(pit.hexNum);
+        mat.emissive.setHex(pitEmissive);
         mat.emissiveMap = null;
         mat.emissiveIntensity = 0.14;
       } else {
@@ -755,7 +749,7 @@ export class ArenaScene {
         mat.clearcoat = 1.0;
         mat.clearcoatRoughness = 0.14;
         mat.iridescence = 0.78;
-        mat.emissive.setHex(pit.hexNum);
+        mat.emissive.setHex(pitEmissive);
         mat.emissiveMap = null;
         mat.emissiveIntensity = 0.22;
       }

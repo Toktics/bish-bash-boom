@@ -6,6 +6,7 @@ import '@fontsource/outfit/latin-700.css';
 import '@fontsource/outfit/latin-800.css';
 import '@fontsource/outfit/latin-900.css';
 import { SoundFX } from './audio/sfx';
+import { analyticsInit } from './game/analytics';
 import { BotController } from './game/bots';
 import {
   BALL_RADIUS,
@@ -108,6 +109,7 @@ class BishBashBoomApp {
   private lastRewardSummary: RoundRewardSummary | null = null;
 
   constructor() {
+    analyticsInit();
     const canvasWrap = document.getElementById('canvas-wrap')!;
     this.arena = new ArenaScene(canvasWrap);
     this.arena.setArenaTheme(this.meta.profile.selectedArena);

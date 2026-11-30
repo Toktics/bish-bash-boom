@@ -1,0 +1,339 @@
+{
+  "source": "42afc08d1e40656e66af8e3a0e62b583cbaa3c63",
+  "deployment_run": 46441659746,
+  "url": "https://toktics.github.io/bish-bash-boom/",
+  "files": 55,
+  "all_match": true,
+  "results": [
+    {
+      "path": "apple-touch-icon.png",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "e9e7c9047a22531f7f06d7c9c6d10d134d14db24fc02e530ba8ba69dc003aa62"
+    },
+    {
+      "path": "assets/fredoka-latin-600-normal-C4zohCW5.woff2",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "b62f2898de150f019961f4884a49f83dcd2ce74375be5e0992c594ebb8f30294"
+    },
+    {
+      "path": "assets/fredoka-latin-600-normal-CcrEjrB4.woff",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "ca6f7ba0a393960b2a3036754726529ddd19b8a20be3faeb8cfabad3882b888a"
+    },
+    {
+      "path": "assets/fredoka-latin-700-normal-BOIZVyIN.woff2",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "ee61b48acab42fcfee4e1c398b03bbae7e09d1be8471779c440a97dc85118c16"
+    },
+    {
+      "path": "assets/fredoka-latin-700-normal-C8FeHd3X.woff",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "931dcf080063f94fcf3db314e09a0fa3238fe612cc1ccb6d0af1c2e68ac13b62"
+    },
+    {
+      "path": "assets/index-BBtjGrQG.css",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "a8c34aaa8907242dda13896c30e880b1949cfc6b1ee452748f7bc189a20267d8"
+    },
+    {
+      "path": "assets/index-DxWiSQDm.js",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "b256e659d6a08002feab8e718bcb76eda54a29501a38527c08b702ef4d8176f0"
+    },
+    {
+      "path": "assets/luckiest-guy-latin-400-normal-dJClyBWO.woff2",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "3877b522181765adf66ba89bd68d288ecb9f2483b441baab3424646b0c7aaa0a"
+    },
+    {
+      "path": "assets/luckiest-guy-latin-400-normal-f5b8-b44.woff",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "1eb91422a9bc502067c4e342ce945bb809cabd94fe68cb5ce0e1a75550b21a9d"
+    },
+    {
+      "path": "assets/outfit-latin-600-normal-B7SfZ07L.woff2",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "8cfe15c2c6de6ef8efff3eedbd52a383ac9ef23d6c23f6cd9f9b838f5f37dc36"
+    },
+    {
+      "path": "assets/outfit-latin-600-normal-BEfTtDA7.woff",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "3d1cd1b42cb525acde934764b2adec41dddf7932e1a965392d285efd56f2c148"
+    },
+    {
+      "path": "assets/outfit-latin-700-normal-Cu9v6i1X.woff2",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "5d5e3734089a74707292ce8a3e186def34cd63e33879f9ac3689a8d8da9d0706"
+    },
+    {
+      "path": "assets/outfit-latin-700-normal-D4itBLBr.woff",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "fb730df77799be655b0028de3ff2952a6ebcd3ca85d32cbf188c6f3ea66f82b7"
+    },
+    {
+      "path": "assets/outfit-latin-800-normal-BRHLSPcU.woff",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "f39dd1c80842af90da037b4ea7a7302cd0268a849e2173dbc5e3c5f7edcd6c3b"
+    },
+    {
+      "path": "assets/outfit-latin-800-normal-CQna6-G7.woff2",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "eabf8cb2c01d0345e2eb19a49d04e8f8d0d520b74959b173d5ea6c2dcb95e4cd"
+    },
+    {
+      "path": "assets/outfit-latin-900-normal-D7VxKg29.woff2",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "090bdae2e8f2fdc962732c8f918d57c5501737c6826be989bcd770860ec19f85"
+    },
+    {
+      "path": "assets/outfit-latin-900-normal-DBTzQ72N.woff",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "9f85951fad6b4b121f6a36561f78265b0cc37608eb7f42de910aaa7ebf9cdfeb"
+    },
+    {
+      "path": "bgm.mp3",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "bbc997c5e18170f5c4780385319aaaeb466f8dafdd6d9a3df6d310503a8fcbd1"
+    },
+    {
+      "path": "char-blue-cheer.webp",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "fa2b655853f5a0adb2cdb9bd1ea9de0d646de1b5ce452e22583cc917f1d8dde1"
+    },
+    {
+      "path": "char-blue-idle-alt.webp",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "f4547ea88367b489230f3cd31f71ad04394683a52546e9c4f4889daa79d91f56"
+    },
+    {
+      "path": "char-blue-idle.webp",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "ed489471bce54f6b36f1f1240eb30b0dcf7e3ac0a9d3881c32b187b85bb73879"
+    },
+    {
+      "path": "char-blue-panic-alt.webp",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "9781cccd23216e4ad1b7d9177f3d692eb79c764386ef9f4a2962a0117185b132"
+    },
+    {
+      "path": "char-blue-panic.webp",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "9781cccd23216e4ad1b7d9177f3d692eb79c764386ef9f4a2962a0117185b132"
+    },
+    {
+      "path": "char-blue-smug-alt.webp",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "9f05083722bd0480f69837371948e87e8586d48e9448f11e12f0bf949c82c2e5"
+    },
+    {
+      "path": "char-blue-smug.webp",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "9f05083722bd0480f69837371948e87e8586d48e9448f11e12f0bf949c82c2e5"
+    },
+    {
+      "path": "char-blue-soot.webp",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "05ccab7dc5382287e3897641d03e7287f78ea44204686226eea455134c32d021"
+    },
+    {
+      "path": "char-green-cheer.webp",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "5ce0c946fc32724aabb7d7e27e15e45603be708a2ce9110eab3f9d2f1a07ec25"
+    },
+    {
+      "path": "char-green-idle-alt.webp",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "4a69428bc2fe82c1ce6334dff2f5da73dc7f280daab4840eaa67cedbe04db6a9"
+    },
+    {
+      "path": "char-green-idle.webp",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "20f4338beb7b4627169616b8251493b1b576a2695d3f065041e17eaf57637c1d"
+    },
+    {
+      "path": "char-green-panic-alt.webp",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "e815cb158cba3d8583e2d81af853b8c836df00afb62d61bdbe80161a80d5697e"
+    },
+    {
+      "path": "char-green-panic.webp",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "e815cb158cba3d8583e2d81af853b8c836df00afb62d61bdbe80161a80d5697e"
+    },
+    {
+      "path": "char-green-smug-alt.webp",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "f90ffe7c230010e3b37d1fd375b4d36039c8cfa102b7a47a088ee7d44a2cad76"
+    },
+    {
+      "path": "char-green-smug.webp",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "455f120d7227f913706d9125a6c456c0028e49e7a24aa4abf456ea8a4c4aa802"
+    },
+    {
+      "path": "char-green-soot.webp",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "d1fd20f4c4636561d02a9d38a6ee5393abd5272c24a85e80a4ee1f9ee7db0cda"
+    },
+    {
+      "path": "char-red-cheer.webp",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "ae8e84cf2e41f3420ddd1849adf9700a87d65d6ee3703422ecce235bfdc6bc64"
+    },
+    {
+      "path": "char-red-idle-alt.webp",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "1cc19cdc357d841384dfa0ac0dd0715fa3057f6a488783b926339ca1ed2cbc38"
+    },
+    {
+      "path": "char-red-idle.webp",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "629299e105935efee96f49ee2f5e62cf869ffcc3b6f7895ea18085594b90fa61"
+    },
+    {
+      "path": "char-red-panic-alt.webp",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "fba4ee7d6f4217c3ee53044ac205c9ab718090029e971e6bfeed114c09ffa059"
+    },
+    {
+      "path": "char-red-panic.webp",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "fba4ee7d6f4217c3ee53044ac205c9ab718090029e971e6bfeed114c09ffa059"
+    },
+    {
+      "path": "char-red-smug-alt.webp",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "47e878823cba2cd0aba7725036c66ac4acfb7b00f0f62e673eb6cee1e787b591"
+    },
+    {
+      "path": "char-red-smug.webp",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "47e878823cba2cd0aba7725036c66ac4acfb7b00f0f62e673eb6cee1e787b591"
+    },
+    {
+      "path": "char-red-soot.webp",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "f62b9bab53e03cc96d74260912e98833ff0a45a13daa1c0168570405332fe0f3"
+    },
+    {
+      "path": "char-yellow-cheer.webp",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "26a7f33b000a03ea43743cece9bc35a7278a940d00304c0a83088db2e2a8ff7f"
+    },
+    {
+      "path": "char-yellow-idle-alt.webp",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "809885599204459fe50ec8a1e5062629ec3a569bd468b7fedc561af807cb653b"
+    },
+    {
+      "path": "char-yellow-idle.webp",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "90657059566c1403871ee9d746744aa6e5a62c163088da7b0e22ef2d0ed387b8"
+    },
+    {
+      "path": "char-yellow-panic-alt.webp",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "32db00a43cbee164be6105284fe6678c8a9e3537dce631f6d12715e321b9316d"
+    },
+    {
+      "path": "char-yellow-panic.webp",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "32db00a43cbee164be6105284fe6678c8a9e3537dce631f6d12715e321b9316d"
+    },
+    {
+      "path": "char-yellow-smug-alt.webp",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "6e68d468bc7e2d82e18c0c3383a85de421ff14537f72f9fe9e6b48b4d084d671"
+    },
+    {
+      "path": "char-yellow-smug.webp",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "6e68d468bc7e2d82e18c0c3383a85de421ff14537f72f9fe9e6b48b4d084d671"
+    },
+    {
+      "path": "char-yellow-soot.webp",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "11800c6f6bc0de1f9569237b6281ace731920365cfdfaa51c1b1c8a50b2e76a4"
+    },
+    {
+      "path": "coin.webp",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "4127ecd3705453f00c5aee5bb030b2cee22856d7134f56c63732bb40a83a2257"
+    },
+    {
+      "path": "favicon.png",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "0a0f4f24eab8dca67bc452fddf8a8c555ceee478d1ffa0de0a4f223e91c974fc"
+    },
+    {
+      "path": "index.html",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "045cc2268db5b3a2df045588cfb33b0dc14c6b1430bd480f8b9b4002e007693b"
+    },
+    {
+      "path": "logo.webp",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "5fdca94108a06f8e9fce4daa1f0ce7c07a64da19698adea3382c3714a3e99846"
+    },
+    {
+      "path": "skull.webp",
+      "http_status": 200,
+      "matches": true,
+      "sha256": "03d5913e3025c3ef9db4a8cf1be0dee94faacbacd93c13c3ff000b273bbd1099"
+    }
+  ]
+}

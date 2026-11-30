@@ -1,6 +1,6 @@
 # Bish Bash Boom current status
 
-30 November 2026 — preflight fixes verified locally; deployment verification pending. See [current preflight](preflight-2026-11-30/PREFLIGHT.md). 21 tests and full paced 2–4 human WebRTC rounds pass; all three ZIPs rebuilt and verified. Mobile hitch source fixes are implemented, but the affected physical phone has not been retested. No publisher submission made.
+30 November 2026 — preflight fixes deployed and verified at https://toktics.github.io/bish-bash-boom/. Release source `42afc08d1e40656e66af8e3a0e62b583cbaa3c63`; Pages run `46441659746` passed. All 55 live files match the verified packaged demo byte for byte (`preflight-2026-11-30/live-verification.json`). See [current preflight](preflight-2026-11-30/PREFLIGHT.md). 21 tests and full paced 2–4 human WebRTC rounds pass; all three ZIPs rebuilt and verified. Mobile hitch source fixes are implemented, but the affected physical phone has not been retested. No publisher submission made.
 
 ## Historical release evidence — superseded by current preflight
 

@@ -1,6 +1,6 @@
 # Submission preflight — 30 November 2026
 
-Current result: identified source faults are fixed and locally verified. The reported physical-phone hitch still needs a repeat on Martin's affected device before calling mobile performance signed off. No publisher submission has been made. This report supersedes the earlier audit's performance assumptions.
+Current result: identified source faults are fixed, deployed and verified. Release source `42afc08d1e40656e66af8e3a0e62b583cbaa3c63`; [Pages run 46441659746](https://github.com/Toktics/bish-bash-boom/actions/runs/46441659746) passed build, tests and deployment. All 55 live files match the packaged demo byte for byte (`live-verification.json`). The reported physical-phone hitch still needs a repeat on Martin's affected device before calling mobile performance signed off. No publisher submission has been made. This report supersedes the earlier audit's performance assumptions.
 
 ## Identity and release inputs
 
@@ -26,6 +26,8 @@ Bish Bash Boom!, formerly Boing Ball Brawl; repository `Toktics/bish-bash-boom`;
 - `baseline-profile.json`: old Chrome build at 360×640, 2× DPR, coarse pointer, unthrottled desktop. 1,200 frames; p95 17.6ms; one frame above 33.4ms. It also showed repeated buffer uploads and DOM geometry reads. A long RAF/reflow diagnostic was observed without a proven source attribution. No matched optimized Chrome benchmark was obtained because Chrome was in active use; no before/after FPS improvement is claimed.
 - `build-results.txt`, `artifacts.jsonl`, `bundle-checks.json`: TypeScript and all three production builds pass; every byte in each 55-file ZIP verified against its build. Production preview code absent; pagehide listener registration/removal present. Vite retains its large bundle advisory (~680KB JS, ~180KB gzip).
 - `npm audit --omit=dev`: zero reported production dependency vulnerabilities at the check time.
+
+The successful Pages workflow reports a Node 20 action deprecation advisory; its build, tests and deployment all completed. This is maintenance work for the CI actions, not a failed game build.
 
 ## Submission judgment and remaining checks
 

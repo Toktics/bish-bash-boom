@@ -1,6 +1,6 @@
 # Bish Bash Boom current status
 
-30 November 2026 — multiplayer submission demo fixes implemented and verified locally. Public deployment verification follows the release push. Martin's current goal is publisher submission; portal account configuration is deferred until acceptance.
+30 November 2026 — multiplayer submission demo deployed and verified at https://toktics.github.io/bish-bash-boom/. Release source is `6a1164b68c5f34e36dff9163cff973baa4feb279`; deployment run `46369576508` passed its build, 13 tests and deployment. All 55 live files match the packaged demo byte for byte; evidence is in `audit-2026-11-30/fix-live-verification.json`. Martin's current goal is publisher submission; portal account configuration is deferred until acceptance.
 
 ## Multiplayer behavior
 

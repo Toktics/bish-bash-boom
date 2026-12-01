@@ -451,7 +451,7 @@ export class BrawlSimulation {
     }
 
     player.rimRecoil = 0.75;
-    player.throwCooldown = 0.14;
+    player.throwCooldown = 0.075;
     if (this.grabbedBallId === ball.id) {
       this.grabbedBallId = null;
     }

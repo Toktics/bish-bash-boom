@@ -29,7 +29,7 @@ export function analyticsInit(): void {
   if (
     typeof location === 'undefined' ||
     location.hostname !== 'toktics.github.io' ||
-    !location.pathname.startsWith('/bish-bash-boom/')
+    !location.pathname.startsWith('/bish-bash-boom')
   ) {
     return;
   }
@@ -54,4 +54,16 @@ export function analyticsInit(): void {
   s.async = true;
   s.src = `https://www.googletagmanager.com/gtag/js?id=${GA_ID}`;
   document.head.appendChild(s);
+}
+
+export function analyticsEvent(
+  name: string,
+  params?: Record<string, string | number | boolean>,
+): void {
+  if (!IS_STANDALONE_BUILD || !inited || typeof window.gtag !== 'function') return;
+  window.gtag('event', name, {
+    game_id: GAME_ID,
+    build_profile: 'standalone',
+    ...params,
+  });
 }

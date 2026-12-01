@@ -6,7 +6,7 @@ import '@fontsource/outfit/latin-700.css';
 import '@fontsource/outfit/latin-800.css';
 import '@fontsource/outfit/latin-900.css';
 import { SoundFX } from './audio/sfx';
-import { analyticsInit } from './game/analytics';
+import { analyticsEvent, analyticsInit } from './game/analytics';
 import { BotController } from './game/bots';
 import {
   BALL_RADIUS,
@@ -1313,6 +1313,7 @@ class BishBashBoomApp {
   }
 
   private startNewMatch(config: MatchConfig, skipFirstFlick = false): void {
+    analyticsEvent('game_start', { mode: config.mode });
     this.hasEnteredMatch = true;
     this.activeMode = config.mode;
     this.startOverlay.classList.add('hidden');

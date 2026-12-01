@@ -218,6 +218,7 @@ export class ArenaScene {
     new THREE.MeshBasicMaterial({ color: 0xff6a1a }),
   ];
   private burstMaterialCache = new Map<string, THREE.MeshStandardMaterial>();
+  private ripplePool: THREE.Mesh[] = [];
   private shadowMat = new THREE.MeshBasicMaterial({
     color: 0x000000,
     transparent: true,
@@ -271,6 +272,31 @@ export class ArenaScene {
 
     window.addEventListener('resize', this.handleResize);
     this.handleResize();
+    this.warmUpBombShaders();
+  }
+
+  /**
+   * Pre-compile the custom GLSL bomb shader and spark SpriteMaterial at boot
+   * so the first bomb spawn never triggers a synchronous Metal/WebGL shader stall on iOS Safari.
+   */
+  private warmUpBombShaders(): void {
+    const warmGroup = new THREE.Group();
+    warmGroup.position.set(0, -100, 0);
+    const warmBombMat = createGlossyBombMaterial(this.bombTexture);
+    const warmBomb = new THREE.Mesh(this.sphereGeo, warmBombMat);
+    const warmSpriteMat = new THREE.SpriteMaterial({
+      map: this.sparkTexture,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const warmSprite = new THREE.Sprite(warmSpriteMat);
+    warmGroup.add(warmBomb, warmSprite);
+    this.scene.add(warmGroup);
+    this.renderer.compile(this.scene, this.camera);
+    this.scene.remove(warmGroup);
+    warmBombMat.dispose();
+    warmSpriteMat.dispose();
   }
 
   /**
@@ -796,17 +822,24 @@ export class ArenaScene {
   public spawnRipple(worldX: number, worldZ: number, hex: string, big = false): void {
     if (this.ripples.length > 28) return;
     const initialOpacity = big ? 0.72 : 0.48;
-    const mat = new THREE.MeshBasicMaterial({
-      color: hex,
-      transparent: true,
-      opacity: initialOpacity,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-    const mesh = new THREE.Mesh(this.rippleGeo, mat);
-    mesh.rotation.x = -Math.PI / 2;
+    let mesh = this.ripplePool.pop();
+    if (mesh) {
+      const mat = mesh.material as THREE.MeshBasicMaterial;
+      mat.color.set(hex);
+      mat.opacity = initialOpacity;
+    } else {
+      const mat = new THREE.MeshBasicMaterial({
+        color: hex,
+        transparent: true,
+        opacity: initialOpacity,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      mesh = new THREE.Mesh(this.rippleGeo, mat);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.renderOrder = 4;
+    }
     mesh.position.set(worldX, 0.05, worldZ);
-    mesh.renderOrder = 4;
     const startScale = big ? 0.55 : 0.32;
     mesh.scale.setScalar(startScale);
     this.scene.add(mesh);
@@ -1175,7 +1208,7 @@ export class ArenaScene {
         rp.life += dt;
         if (rp.life >= rp.maxLife) {
           this.scene.remove(rp.mesh);
-          (rp.mesh.material as THREE.Material).dispose();
+          this.ripplePool.push(rp.mesh);
           this.ripples.splice(i, 1);
           continue;
         }

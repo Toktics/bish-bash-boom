@@ -79,6 +79,7 @@ export class MascotFXCanvas {
   private confetti: ConfettiPiece[] = [];
   private sparkles: SparkleGlint[] = [];
   private spawnAccum = new Map<string, number>();
+  private wasIdle = true;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -111,6 +112,21 @@ export class MascotFXCanvas {
   }
 
   public updateAndDraw(anchors: MascotAnchor[], dt: number): void {
+    const hasActiveMood = anchors.some((a) => a.mood !== 'idle');
+    const hasParticles =
+      this.sweats.length > 0 ||
+      this.smokes.length > 0 ||
+      this.confetti.length > 0 ||
+      this.sparkles.length > 0;
+    if (!hasActiveMood && !hasParticles) {
+      if (!this.wasIdle) {
+        this.ctx.clearRect(0, 0, this.width, this.height);
+        this.wasIdle = true;
+      }
+      return;
+    }
+    this.wasIdle = false;
+
     const stepDt = Math.min(dt, 0.05);
     this.time += stepDt;
 

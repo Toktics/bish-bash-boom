@@ -103,6 +103,7 @@ class BishBashBoomApp {
   private seenFirstFlick = sdk.readStorage(TEACH_FLICK_KEY) === '1';
   private lastMult = 1;
   private lastFrameTime = performance.now();
+  private cachedPitMascotRects: ({ x: number; y: number; radius: number } | null)[] = [null, null, null, null];
 
   private activeMode: MatchConfig['mode'] = 'solo';
   private activeDrawerTab: 'quests' | 'arenas' | 'balls' = 'quests';
@@ -208,6 +209,7 @@ class BishBashBoomApp {
 
     // Re-align HUD anchors on resize even while paused
     window.addEventListener('resize', () => {
+      this.cachedPitMascotRects = [null, null, null, null];
       if (this.sim.phase !== 'idle') {
         this.syncHudPositions();
       }
@@ -1326,6 +1328,7 @@ class BishBashBoomApp {
     this.centerHubEl.classList.remove('hidden');
 
     this.clearTransientUI();
+    this.cachedPitMascotRects = [null, null, null, null];
     this.lastMult = 1;
     this.hubOverrideUntil = 0;
     this.pausedForTeach = false;
@@ -1841,15 +1844,24 @@ class BishBashBoomApp {
 
     if (this.sim.phase !== 'idle' && !this.pitHudLayer.classList.contains('hidden')) {
       for (let i = 0; i < 4; i++) {
-        const img = this.pitBadgeEls[i]?.querySelector<HTMLElement>('.pit-mascot');
-        if (!img) continue;
-        const rect = img.getBoundingClientRect();
-        if (rect.width <= 0) continue;
+        let cached = this.cachedPitMascotRects[i];
+        if (!cached) {
+          const img = this.pitBadgeEls[i]?.querySelector<HTMLElement>('.pit-mascot');
+          if (!img) continue;
+          const rect = img.getBoundingClientRect();
+          if (rect.width <= 0) continue;
+          cached = {
+            x: rect.left + rect.width * 0.5,
+            y: rect.top + rect.height * 0.5,
+            radius: rect.height * 0.5,
+          };
+          this.cachedPitMascotRects[i] = cached;
+        }
         anchors.push({
           id: `pit-${i}`,
-          x: rect.left + rect.width * 0.5,
-          y: rect.top + rect.height * 0.5,
-          radius: rect.height * 0.5,
+          x: cached.x,
+          y: cached.y,
+          radius: cached.radius,
           mood: this.pitCurrentMood[i],
         });
       }

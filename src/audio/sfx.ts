@@ -22,6 +22,7 @@ export class SoundFX {
   private matchPaused = false;
   private platformMuted = false;
   private lastBounceAt = 0;
+  private explosionNoiseBuffer: AudioBuffer | null = null;
   public prefs: AudioPrefs;
 
   constructor() {
@@ -274,15 +275,18 @@ export class SoundFX {
     osc.start(now);
     osc.stop(now + 0.44);
 
-    // Filtered noise burst
-    const bufferSize = Math.floor(ctx.sampleRate * 0.32);
-    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      data[i] = (Math.random() * 2 - 1) * (1 - i / bufferSize);
+    // Filtered noise burst (reuse pre-generated buffer to avoid main-thread GC spikes on iOS Safari)
+    if (!this.explosionNoiseBuffer || this.explosionNoiseBuffer.sampleRate !== ctx.sampleRate) {
+      const bufferSize = Math.floor(ctx.sampleRate * 0.32);
+      const buf = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * (1 - i / bufferSize);
+      }
+      this.explosionNoiseBuffer = buf;
     }
     const noise = ctx.createBufferSource();
-    noise.buffer = buffer;
+    noise.buffer = this.explosionNoiseBuffer;
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.frequency.setValueAtTime(900, now);

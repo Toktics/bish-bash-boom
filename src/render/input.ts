@@ -35,6 +35,7 @@ export class BrawlInput {
   ) {
     domElement.addEventListener('pointerdown', this.onPointerDown);
     domElement.addEventListener('pointerleave', this.onPointerLeave);
+    domElement.addEventListener('lostpointercapture', this.onLostPointerCapture);
     // Block iOS Safari elastic scroll / gesture delay so touch flicks stay 60fps silky!
     domElement.addEventListener('touchstart', this.preventTouchDefault, { passive: false });
     domElement.addEventListener('touchmove', this.preventTouchDefault, { passive: false });
@@ -42,7 +43,10 @@ export class BrawlInput {
     window.addEventListener('pointerup', this.onPointerUp);
     window.addEventListener('pointercancel', this.onPointerUp);
     window.addEventListener('keydown', this.onKeyDown);
-    window.addEventListener('resize', () => { this.bounds = null; });
+    const clearBounds = () => { this.bounds = null; };
+    window.addEventListener('resize', clearBounds);
+    window.visualViewport?.addEventListener('resize', clearBounds);
+    window.visualViewport?.addEventListener('scroll', clearBounds);
   }
 
   private requestLaunch(ballId: number, fromPit: PitId, toPit: PitId): boolean {
@@ -220,6 +224,8 @@ export class BrawlInput {
     const humanId = this.sim.humanPitId;
     if (this.sim.players[humanId].stunTimer > 0) return;
 
+    // Refresh canvas bounds on pointerdown so iOS Safari visualViewport shifts never offset touch raycasts.
+    this.bounds = this.domElement.getBoundingClientRect();
     const pt = this.getWorldPoint(e);
     if (!pt) return;
 
@@ -327,9 +333,17 @@ export class BrawlInput {
     this.arena.setAimPreview(ball, dx, dz);
   };
 
+  private onLostPointerCapture = (e: PointerEvent): void => {
+    if (this.activePointerId !== null && e.pointerId === this.activePointerId) {
+      this.clearGrab();
+    }
+  };
+
   private onPointerUp = (e: PointerEvent): void => {
-    if (this.isBlocked() || e.type === 'pointercancel') { this.clearGrab(); return; }
-    if (this.grabbedBallId === null || e.pointerId !== this.activePointerId) return;
+    if (this.isBlocked()) { this.clearGrab(); return; }
+    if (this.activePointerId === null || e.pointerId !== this.activePointerId) return;
+    if (e.type === 'pointercancel') { this.clearGrab(); return; }
+    if (this.grabbedBallId === null) { this.clearGrab(); return; }
     const humanId = this.sim.humanPitId;
     const ball = this.sim.balls.find(
       (b) => b.id === this.grabbedBallId && this.isBallGrabbable(b, humanId)
@@ -396,6 +410,15 @@ export class BrawlInput {
   }
 
   public clearGrab(): void {
+    if (this.activePointerId !== null) {
+      try {
+        if (this.domElement.hasPointerCapture?.(this.activePointerId)) {
+          this.domElement.releasePointerCapture(this.activePointerId);
+        }
+      } catch {
+        // Ignore if capture was already released by the browser
+      }
+    }
     this.activePointerId = null;
     this.grabbedBallId = null;
     this.sim.grabbedBallId = null;

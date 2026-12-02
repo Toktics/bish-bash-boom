@@ -16,7 +16,7 @@ export default defineConfig(({ mode }) => {
     resolve: {
       alias:
         mode === 'crazygames'
-          ? { '@poki/netlib': fileURLToPath(new URL('./src/game/netlib-disabled.ts', import.meta.url)) }
+          ? { '@poki/netlib': fileURLToPath(new URL('./src/game/cf-transport.ts', import.meta.url)) }
           : {},
     },
     plugins: [

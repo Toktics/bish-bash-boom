@@ -12,11 +12,23 @@ variants = {
     "poki": "dist-poki",
     "crazygames": "dist-crazygames",
 }
+forbidden_by_variant = {
+    "poki": ("crazygames", "googletagmanager", "G-ZYFY71C33V"),
+    "crazygames": ("pokisdk", "poki-sdk", "poki.com", "poki.io", "googletagmanager", "G-ZYFY71C33V"),
+}
 for label, folder in variants.items():
     source = root / folder
     if not (source / "index.html").is_file():
         raise SystemExit(f"Build {folder} first")
     files = sorted(p for p in source.rglob("*") if p.is_file() and p.name != ".DS_Store")
+    forbidden = forbidden_by_variant.get(label, ())
+    if forbidden:
+        for path in files:
+            if path.suffix.lower() in {".html", ".js", ".css"}:
+                text = path.read_text(encoding="utf-8", errors="ignore").lower()
+                for token in forbidden:
+                    if token.lower() in text:
+                        raise SystemExit(f"Forbidden token '{token}' leaked into {folder}/{path.relative_to(source)}")
     output = root / f"bish-bash-boom-{label}.zip"
     with TemporaryDirectory(prefix="bbb-package-") as tmp:
         archive = Path(tmp) / output.name

@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { netlibPageLifecycle } from './scripts/netlib-lifecycle.mjs';
 
 export default defineConfig(({ mode }) => {
@@ -12,6 +13,12 @@ export default defineConfig(({ mode }) => {
 
   return {
     base: './',
+    resolve: {
+      alias:
+        mode === 'crazygames'
+          ? { '@poki/netlib': fileURLToPath(new URL('./src/game/netlib-disabled.ts', import.meta.url)) }
+          : {},
+    },
     plugins: [
       {
         name: 'netlib-pagehide',

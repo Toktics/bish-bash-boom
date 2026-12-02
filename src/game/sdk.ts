@@ -58,9 +58,15 @@ export class PlatformSDK {
 
   constructor(private platform: string = import.meta.env.VITE_PLATFORM || 'demo') {}
 
-  private get poki() { return this.platform === 'poki' && this.ready ? window.PokiSDK : undefined; }
-  private get crazy() { return this.platform === 'crazygames' && this.ready ? window.CrazyGames?.SDK : undefined; }
-  public get canShowRewardedAd(): boolean { return !!(this.poki?.rewardedBreak || this.crazy?.ad?.requestAd); }
+  private get pSdk() {
+    if (import.meta.env.VITE_PLATFORM === 'crazygames') return undefined;
+    return this.platform === 'poki' && this.ready ? window.PokiSDK : undefined;
+  }
+  private get cSdk() {
+    if (import.meta.env.VITE_PLATFORM === 'poki') return undefined;
+    return this.platform === 'crazygames' && this.ready ? window.CrazyGames?.SDK : undefined;
+  }
+  public get canShowRewardedAd(): boolean { return !!(this.pSdk?.rewardedBreak || this.cSdk?.ad?.requestAd); }
 
   private async timeout<T>(promise: Promise<T>, ms: number): Promise<T> {
     let timer: number | undefined;
@@ -92,26 +98,26 @@ export class PlatformSDK {
 
   private async initialize(): Promise<void> {
     try {
-      if (this.platform === 'poki') {
+      if (import.meta.env.VITE_PLATFORM !== 'crazygames' && this.platform === 'poki') {
         if (!window.PokiSDK) await this.loadScript('https://game-cdn.poki.com/scripts/v2/poki-sdk.js');
         if (!window.PokiSDK?.init) return;
         await this.timeout(window.PokiSDK.init(), 2500);
-      } else if (this.platform === 'crazygames') {
+      } else if (import.meta.env.VITE_PLATFORM !== 'poki' && this.platform === 'crazygames') {
         if (!window.CrazyGames?.SDK) await this.loadScript('https://sdk.crazygames.com/crazygames-sdk-v3.js');
         if (!window.CrazyGames?.SDK?.init) return;
         await this.timeout(window.CrazyGames.SDK.init(), 2500);
       } else return;
       this.ready = true;
-      this.crazy?.game?.loadingStart?.();
+      this.cSdk?.game?.loadingStart?.();
       this.notifyLoadingFinished();
       if (this.gameplayActive) {
         this.gameplayActive = false;
         this.gameplayStart();
       }
-      this.crazy?.game?.addSettingsChangeListener?.(settings => {
+      this.cSdk?.game?.addSettingsChangeListener?.(settings => {
         for (const cb of this.muteListeners) cb(settings.muteAudio === true);
       });
-      this.crazy?.game?.addJoinRoomListener?.(params => {
+      this.cSdk?.game?.addJoinRoomListener?.(params => {
         if (params.room) for (const cb of this.joinListeners) cb(params.room);
       });
       for (const cb of this.muteListeners) cb(this.isPlatformAudioMuted());
@@ -128,8 +134,8 @@ export class PlatformSDK {
     if (!this.ready || !this.loadingFinishedSent || this.loadingFinishedNotified) return;
     this.loadingFinishedNotified = true;
     try {
-      this.poki?.gameLoadingFinished?.();
-      this.crazy?.game?.loadingStop?.();
+      this.pSdk?.gameLoadingFinished?.();
+      this.cSdk?.game?.loadingStop?.();
     } catch {
       // Safe local fallback
     }
@@ -139,8 +145,8 @@ export class PlatformSDK {
     if (this.gameplayActive || this.isAdActive) return;
     this.gameplayActive = true;
     try {
-      this.poki?.gameplayStart?.();
-      this.crazy?.game?.gameplayStart?.();
+      this.pSdk?.gameplayStart?.();
+      this.cSdk?.game?.gameplayStart?.();
     } catch {
       // Safe local fallback
     }
@@ -150,8 +156,8 @@ export class PlatformSDK {
     if (!this.gameplayActive) return;
     this.gameplayActive = false;
     try {
-      this.poki?.gameplayStop?.();
-      this.crazy?.game?.gameplayStop?.();
+      this.pSdk?.gameplayStop?.();
+      this.cSdk?.game?.gameplayStop?.();
     } catch {
       // Safe local fallback
     }
@@ -160,7 +166,7 @@ export class PlatformSDK {
   public happytime(): void {
     if (this.isAdActive) return;
     try {
-      this.crazy?.game?.happytime?.();
+      this.cSdk?.game?.happytime?.();
     } catch {
       // Safe local fallback
     }
@@ -171,7 +177,7 @@ export class PlatformSDK {
       if (new URLSearchParams(window.location.search).get('muteAudio') === 'true') {
         return true;
       }
-      return this.crazy?.game?.settings?.muteAudio === true;
+      return this.cSdk?.game?.settings?.muteAudio === true;
     } catch {
       return false;
     }
@@ -184,13 +190,13 @@ export class PlatformSDK {
 
   public onJoinRoom(cb: (code: string) => void): void { this.joinListeners.push(cb); }
 
-  public isInstantMultiplayer(): boolean { return this.crazy?.game?.isInstantMultiplayer === true; }
+  public isInstantMultiplayer(): boolean { return this.cSdk?.game?.isInstantMultiplayer === true; }
 
   public updateRoom(code: string | null, joinable: boolean): void {
     if (this.isAdActive) { this.pendingRoom = { code, joinable }; return; }
     try {
-      if (code) this.crazy?.game?.updateRoom?.({ roomId: code, isJoinable: joinable, inviteParams: { room: code } });
-      else this.crazy?.game?.leftRoom?.();
+      if (code) this.cSdk?.game?.updateRoom?.({ roomId: code, isJoinable: joinable, inviteParams: { room: code } });
+      else this.cSdk?.game?.leftRoom?.();
     } catch { /* platform may be unavailable */ }
   }
 
@@ -207,14 +213,14 @@ export class PlatformSDK {
     this.gameplayStop();
     this.isAdActive = true;
     try {
-      if (rewarded && this.poki?.rewardedBreak) return await this.timeout(this.poki.rewardedBreak(), 120000) === true;
-      if (!rewarded && this.poki?.commercialBreak) {
-        await this.timeout(this.poki.commercialBreak(), 120000);
+      if (rewarded && this.pSdk?.rewardedBreak) return await this.timeout(this.pSdk.rewardedBreak(), 120000) === true;
+      if (!rewarded && this.pSdk?.commercialBreak) {
+        await this.timeout(this.pSdk.commercialBreak(), 120000);
         return false;
       }
-      if (this.crazy?.ad?.requestAd) {
+      if (this.cSdk?.ad?.requestAd) {
         return await this.timeout(new Promise<boolean>(resolve => {
-          this.crazy!.ad!.requestAd!(rewarded ? 'rewarded' : 'midgame', {
+          this.cSdk!.ad!.requestAd!(rewarded ? 'rewarded' : 'midgame', {
             adFinished: () => resolve(rewarded), adError: () => resolve(false),
           });
         }), 120000);
@@ -231,11 +237,11 @@ export class PlatformSDK {
 
   public async createInviteUrl(roomCode: string): Promise<string> {
     try {
-      if (this.poki?.shareableURL) {
-        return await this.timeout(this.poki.shareableURL({ room: roomCode }), 2500);
+      if (this.pSdk?.shareableURL) {
+        return await this.timeout(this.pSdk.shareableURL({ room: roomCode }), 2500);
       }
-      if (this.crazy?.game?.inviteLink) {
-        return this.crazy.game.inviteLink({ room: roomCode });
+      if (this.cSdk?.game?.inviteLink) {
+        return this.cSdk.game.inviteLink({ room: roomCode });
       }
     } catch {
       // Fall through to local shareable URL
@@ -248,7 +254,7 @@ export class PlatformSDK {
 
   public getRoomParam(): string | null {
     try {
-      const pokiRoom = this.poki?.getURLParam?.('room') || this.crazy?.game?.getInviteParam?.('room');
+      const pokiRoom = this.pSdk?.getURLParam?.('room') || this.cSdk?.game?.getInviteParam?.('room');
       if (pokiRoom) return pokiRoom;
       return new URLSearchParams(window.location.search).get('room');
     } catch {

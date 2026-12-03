@@ -20,6 +20,7 @@ interface LobbyListEntry {
   playerCount: number;
   maxPlayers: number;
   hasPassword: boolean;
+  customData?: Record<string, unknown>;
   leader?: string;
   term: number;
   createdAt: string;
@@ -122,6 +123,7 @@ export class Network extends EventEmitter {
             playerCount: this.peers.size + 1,
             maxPlayers: 4,
             hasPassword: false,
+            customData: { bbbProtocol: 2 },
             leader: this._leader || undefined,
             term: 1,
             createdAt: new Date().toISOString(),

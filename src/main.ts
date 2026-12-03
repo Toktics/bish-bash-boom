@@ -691,13 +691,8 @@ class BishBashBoomApp {
       this.sfx.unlock();
       if (this.net.state.status === 'lobby' && this.net.isHost) {
         this.net.hostStartMatch();
-      } else {
-        // Offline / signaling error fallback: launch local 4P Twist Brawl vs bots immediately!
-        this.net.disconnect();
-        this.isOnlineHost = false;
-        this.isOnlineClient = false;
-        this.multiOverlay.classList.add('hidden');
-        this.startNewMatch(this.makeMatchConfig('multiplayer'), true);
+      } else if (this.net.state.status === 'error') {
+        void this.net.connectAndMatchmake();
       }
     });
 
@@ -1237,10 +1232,10 @@ class BishBashBoomApp {
       startBtn.classList.toggle('hidden', !st.isHost);
       startBtn.querySelector('.mode-title')!.textContent = 'START MATCH';
     } else if (st.status === 'error') {
-      statusEl.textContent = st.errorMsg ? `${st.errorMsg.toUpperCase()} — PLAY VS BOTS` : 'OFFLINE — PLAY VS BOTS';
+      statusEl.textContent = st.errorMsg ? st.errorMsg.toUpperCase() : 'COULD NOT CONNECT';
       codeBar.classList.add('hidden');
       startBtn.classList.remove('hidden');
-      startBtn.querySelector('.mode-title')!.textContent = 'PLAY VS BOTS';
+      startBtn.querySelector('.mode-title')!.textContent = 'RETRY CONNECTION';
     }
 
     document.querySelectorAll<HTMLElement>('#multi-seats-grid .multi-seat').forEach((el) => {

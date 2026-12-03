@@ -244,7 +244,7 @@ export class MultiplayerClient {
       }));
       if (token !== this.connectToken || this.net !== net) return;
       if (!info) throw new Error('Room unavailable. Check the code or create a new room.');
-      if (info.customData?.bbbProtocol !== 2) throw new Error('Host has an older build. Ask them to reload the game.');
+      if (info.customData?.bbbProtocol !== 2) throw new Error('Room version mismatch. Please refresh and try again.');
       this.onEnteredLobby(info.code, net);
     } catch (error) {
       if (token !== this.connectToken) return;
@@ -255,6 +255,7 @@ export class MultiplayerClient {
   }
 
   private onEnteredLobby(code: string, net: Network): void {
+    this.state.myPeerId = net.id;
     this.hostId = net.currentLeader || net.id;
     this.state.roomCode = code;
     this.state.isHost = this.hostId === net.id;
